@@ -315,11 +315,25 @@ def main():
     ap.add_argument("--port", type=int, default=int(os.environ.get("FOLIO_PORT", 8765)))
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--data", default=os.environ.get("FOLIO_DATA", os.path.join(HERE, "data")))
+    ap.add_argument("--open", action="store_true", help="open the app in your browser")
     args = ap.parse_args()
 
     Handler.store = Store(os.path.abspath(args.data))
-    httpd = ThreadingHTTPServer((args.host, args.port), Handler)
-    print(f"Folio running at http://localhost:{args.port}  (data: {Handler.store.dir})")
+    httpd = None
+    for port in range(args.port, args.port + 20):  # skip ports already in use
+        try:
+            httpd = ThreadingHTTPServer((args.host, port), Handler)
+            break
+        except OSError:
+            continue
+    if httpd is None:
+        raise SystemExit(f"No free port between {args.port} and {args.port + 19}")
+    url = f"http://localhost:{port}"
+    print(f"Folio running at {url}  (data: {Handler.store.dir})")
+    print("Keep this window open while you use Folio. Press Ctrl+C to stop.")
+    if args.open:
+        import webbrowser
+        threading.Timer(0.6, webbrowser.open, (url,)).start()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

@@ -12,12 +12,20 @@ A small web app that runs on your own computer. Your data never leaves it.
 
 ## Run it
 
-Requires Python 3.9+.
+You need **Python 3.9 or newer** ([python.org/downloads](https://www.python.org/downloads/); on Windows, tick *"Add python.exe to PATH"* during install).
+
+- **Mac:** double-click **`Start Folio.command`**. If macOS blocks it the first time, right-click it, choose **Open**, then **Open** again.
+- **Windows:** double-click **`Start Folio.bat`**.
+- **Linux / terminal:** `./start.sh`
+
+The first launch takes about a minute while it installs ReportLab and Pillow into a private `.venv` folder. After that, Folio opens in your browser straight away (http://localhost:8765, or the next free port). Keep the launcher window open while you use the app, and close it to stop.
+
+Prefer to do it by hand?
 
 ```bash
 cd invoice-app
 pip install -r requirements.txt     # reportlab + Pillow
-python3 server.py                   # → http://localhost:8765
+python3 server.py --open
 ```
 
 Options: `--port 9000`, `--data /path/to/folder` (default: `invoice-app/data/`).
