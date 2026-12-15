@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Silverback CRM</title>
+<meta name="claude:search" content="A dark black-and-gold sales CRM for a small business. Track leads, clients, contacts and companies, move deals across a drag-and-drop pipeline board with totals in Mexican pesos, log calls, emails and notes, and see who to follow up with today. Works like a simple sales pipeline tracker or customer database.">
 <link rel="icon" type="image/png" href="assets/favicon.png">
 <meta name="theme-color" content="#050505">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -22,9 +23,9 @@
       <a href="#overview" data-view="overview"><span class="ico" data-icon="home"></span>Overview</a>
       <a href="#pipeline" data-view="pipeline"><span class="ico" data-icon="columns"></span>Pipeline</a>
       <div class="nav-label">People</div>
-      <a href="#people/lead" data-view="people/lead"><span class="ico" data-icon="spark"></span>Leads<span class="nav-count" id="nc-lead"></span></a>
-      <a href="#people/client" data-view="people/client"><span class="ico" data-icon="star"></span>Clients<span class="nav-count" id="nc-client"></span></a>
-      <a href="#people/all" data-view="people/all"><span class="ico" data-icon="users"></span>All contacts<span class="nav-count" id="nc-all"></span></a>
+      <a href="#leads" data-view="leads"><span class="ico" data-icon="spark"></span>Leads<span class="nav-count" id="nc-lead"></span></a>
+      <a href="#clients" data-view="clients"><span class="ico" data-icon="star"></span>Clients<span class="nav-count" id="nc-client"></span></a>
+      <a href="#people" data-view="people"><span class="ico" data-icon="users"></span>All contacts<span class="nav-count" id="nc-all"></span></a>
       <a href="#companies" data-view="companies"><span class="ico" data-icon="building"></span>Companies<span class="nav-count" id="nc-co"></span></a>
       <div class="nav-label">Work</div>
       <a href="#tasks" data-view="tasks"><span class="ico" data-icon="check"></span>Tasks<span class="nav-count hot" id="nc-tasks"></span></a>
@@ -32,10 +33,10 @@
     <div class="sidebar-foot">
       <button class="side-btn" data-action="export"><span class="ico" data-icon="download"></span>Export backup</button>
       <button class="side-btn" data-action="import"><span class="ico" data-icon="upload"></span>Import backup</button>
-      <button class="side-btn" data-action="reset-demo"><span class="ico" data-icon="refresh"></span>Reset demo data</button>
+      <button class="side-btn" data-action="load-sample"><span class="ico" data-icon="refresh"></span>Load sample data</button>
       <button class="side-btn danger" data-action="erase"><span class="ico" data-icon="trash"></span>Erase everything</button>
       <input type="file" id="import-file" accept="application/json" hidden>
-      <div class="side-note">Stored on this device · MXN</div>
+      <div class="side-note" id="save-state" role="status">Loading…</div>
     </div>
   </aside>
 
@@ -75,6 +76,18 @@
 <dialog id="modal" aria-labelledby="modal-title">
   <form method="dialog" id="modal-form" novalidate></form>
 </dialog>
+
+<dialog id="confirm" aria-labelledby="confirm-msg">
+  <form method="dialog">
+    <div class="confirm-body"><p id="confirm-msg"></p></div>
+    <div class="modal-foot"><span class="grow"></span><button class="btn" value="cancel">Cancel</button><button class="btn primary" value="ok" id="confirm-ok">OK</button></div>
+  </form>
+</dialog>
+
+<div class="loading" id="loading" hidden role="status" aria-live="polite">
+  <img src="assets/emblem.png" alt="" width="96" height="96">
+  <p id="loading-msg">Opening your CRM…</p>
+</div>
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
 

@@ -19,6 +19,7 @@ const TYPES = {
   client:  { name: 'Client',  color: 'var(--t-client)' },
   contact: { name: 'Contact', color: 'var(--t-contact)' },
 };
+const PEOPLE_HASH = { all: 'people', lead: 'leads', client: 'clients', contact: 'contacts' };
 const SOURCES = ['Referral', 'Website', 'Cold call', 'Event', 'Social media', 'Partner', 'Other'];
 const INDUSTRIES = ['Construction', 'Food & beverage', 'Manufacturing', 'Healthcare', 'Logistics', 'Design & marketing', 'Hospitality', 'Retail', 'Technology', 'Education', 'Professional services', 'Other'];
 
@@ -110,17 +111,135 @@ const typePill = (t) => `<span class="pill" style="--c:${TYPES[t]?.color}">${esc
 const stagePill = (s) => `<span class="pill" style="--c:${STAGE[s]?.color}">${esc(STAGE[s]?.name || s)}</span>`;
 
 /* ============================== Data ============================== */
-let db = load();
-
+const COLLS = ['companies', 'contacts', 'deals', 'activities', 'tasks'];
 function emptyDb() { return { version: 1, companies: [], contacts: [], deals: [], activities: [], tasks: [] }; }
-function load() {
+let db = emptyDb();
+let mode = 'local';   // 'local' = this browser only, 'cloud' = saved online with the page
+let ready = false;    // true once saved data has been read
+let cloud = null;
+
+function loadLocal() {
   try {
     const raw = localStorage.getItem(STORE_KEY);
     if (raw) { const d = JSON.parse(raw); if (d && Array.isArray(d.contacts)) return { ...emptyDb(), ...d }; }
   } catch (e) { console.warn('Could not read saved data', e); }
-  const s = seed(); persist(s); return s;
+  return null;
 }
-function persist(d = db) { localStorage.setItem(STORE_KEY, JSON.stringify(d)); }
+function persist() {
+  if (mode === 'cloud') { syncCloud(); return; }
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); }
+  catch (e) { toast('This browser blocked saving — export a backup to keep your work'); }
+}
+
+/* ---------- Online storage: one document per record, synced live ---------- */
+const synced = Object.fromEntries(COLLS.map(c => [c, new Map()]));  // id -> last JSON known online
+const writeQueue = new Map();   // "coll/id" -> body, or null to delete
+const inflight = new Set();
+let activeWrites = 0, saveError = '';
+
+function syncCloud() {
+  for (const c of COLLS) {
+    const seen = new Set();
+    for (const item of db[c]) {
+      seen.add(item.id);
+      const j = JSON.stringify(item);
+      if (synced[c].get(item.id) !== j) { synced[c].set(item.id, j); enqueueWrite(`${c}/${item.id}`, JSON.parse(j)); }
+    }
+    for (const id of [...synced[c].keys()]) if (!seen.has(id)) { synced[c].delete(id); enqueueWrite(`${c}/${id}`, null); }
+  }
+}
+function enqueueWrite(path, body) { writeQueue.set(path, body); pumpWrites(); }
+function pumpWrites() {
+  while (activeWrites < 4) {
+    const path = [...writeQueue.keys()].find(p => !inflight.has(p));
+    if (!path) break;
+    const body = writeQueue.get(path); writeQueue.delete(path);
+    inflight.add(path); activeWrites++;
+    writeDoc(path, body, 0).finally(() => { inflight.delete(path); activeWrites--; pumpWrites(); });
+  }
+  showSaveState();
+}
+async function writeDoc(path, body, tries) {
+  try {
+    const ref = cloud.doc(path);
+    await (body === null ? ref.delete() : ref.set(body));
+    if (saveError && !writeQueue.size) { saveError = ''; }
+  } catch (e) {
+    const code = e && e.code;
+    if ((code === 'unavailable' || code === 'resource_exhausted' || !code) && tries < 3) {
+      await new Promise(r => setTimeout(r, 700 * (tries + 1) + Math.random() * 600));
+      if (!writeQueue.has(path)) return writeDoc(path, body, tries + 1);
+      return;
+    }
+    saveError = code === 'quota_exceeded' ? 'Storage is full. Delete old records so new changes can be saved.'
+      : code === 'invalid_argument' ? 'You have view-only access here, so your changes are not saved.'
+      : 'Some changes could not be saved. Check your connection and try again.';
+    toast(saveError);
+  }
+}
+function showSaveState() {
+  const el = $('#save-state'); if (!el) return;
+  const busy = activeWrites > 0 || writeQueue.size > 0;
+  el.textContent = mode === 'local' ? 'Saved in this browser only · MXN'
+    : !ready ? 'Connecting…' : saveError ? 'Changes not saved' : busy ? 'Saving…' : 'All changes saved online · MXN';
+  el.classList.toggle('err', mode === 'cloud' && !!saveError);
+}
+function pendingIdsFor(c) {
+  const pre = c + '/';
+  return new Set([...writeQueue.keys(), ...inflight].filter(p => p.startsWith(pre)).map(p => p.slice(pre.length)));
+}
+let renderQueued = false;
+function scheduleRender() { if (renderQueued) return; renderQueued = true; requestAnimationFrame(() => { renderQueued = false; render(); }); }
+
+function startCloud(store) {
+  cloud = store; mode = 'cloud';
+  const confirmed = new Set();
+  const slow = setTimeout(() => { if (!ready) setLoading('Still connecting to your saved data…', true); }, 10000);
+  const finishLoading = () => { if (ready) return; ready = true; clearTimeout(slow); setLoading(null); showSaveState(); scheduleRender(); };
+  for (const c of COLLS) {
+    store.collection(c).onSnapshot(snap => {
+      const pending = pendingIdsFor(c);
+      const local = new Map(db[c].map(x => [x.id, x]));
+      const next = [];
+      const remoteIds = new Set();
+      for (const d of snap.docs) {
+        remoteIds.add(d.id);
+        if (pending.has(d.id)) continue;
+        const body = { ...JSON.parse(JSON.stringify(d.data() || {})), id: d.id };
+        next.push(body); synced[c].set(d.id, JSON.stringify(body));
+      }
+      for (const id of pending) { const x = local.get(id); if (x) next.push(x); }
+      for (const id of [...synced[c].keys()]) if (!remoteIds.has(id) && !pending.has(id)) synced[c].delete(id);
+      db[c] = next;
+      if (!snap.metadata.fromCache) confirmed.add(c);
+      if (confirmed.size === COLLS.length) finishLoading();
+      scheduleRender();
+    }, err => {
+      console.warn('Sync stopped for', c, err);
+      if (!ready) { finishLoading(); }
+      saveError = 'Lost the connection to your saved data. Reload the page to reconnect.';
+      showSaveState(); toast(saveError);
+    });
+  }
+}
+
+function setLoading(msg, slow) {
+  const el = $('#loading');
+  if (!msg) { el.hidden = true; return; }
+  el.hidden = false; $('#loading-msg').textContent = msg; el.classList.toggle('slow', !!slow);
+}
+
+/* ---------- In-page confirmation (the hosted page cannot use confirm()) ---------- */
+function ask(message, okLabel = 'Delete') {
+  return new Promise(resolve => {
+    const d = $('#confirm');
+    $('#confirm-msg').textContent = message;
+    const ok = $('#confirm-ok'); ok.textContent = okLabel;
+    d.returnValue = '';
+    d.onclose = () => resolve(d.returnValue === 'ok');
+    d.showModal(); ok.focus();
+  });
+}
 
 const byId = (coll, id) => db[coll].find(x => x.id === id);
 const companyOf = (contact) => contact && contact.companyId ? byId('companies', contact.companyId) : null;
@@ -246,6 +365,7 @@ const ui = {
 };
 
 function commit(msg) {
+  if (!ready) { toast('Still loading your data — try again in a moment'); return; }
   persist();
   render();
   if (msg) toast(msg);
@@ -254,9 +374,9 @@ function commit(msg) {
 /* ============================== Routing ============================== */
 function route() {
   const h = location.hash.replace(/^#/, '') || 'overview';
-  const [v, sub] = h.split('/');
-  ui.view = ['overview', 'pipeline', 'people', 'companies', 'tasks'].includes(v) ? v : 'overview';
-  if (ui.view === 'people') ui.peopleType = ['lead', 'client', 'contact', 'all'].includes(sub) ? sub : 'all';
+  const people = { people: 'all', leads: 'lead', clients: 'client', contacts: 'contact' };
+  if (people[h]) { ui.view = 'people'; ui.peopleType = people[h]; }
+  else ui.view = ['overview', 'pipeline', 'companies', 'tasks'].includes(h) ? h : 'overview';
   render();
   $('#view').scrollTop = 0;
 }
@@ -275,7 +395,7 @@ function render() {
   $('#page-title').textContent = t;
   document.title = `${t} · Silverback CRM`;
 
-  const navKey = ui.view === 'people' ? `people/${ui.peopleType}` : ui.view;
+  const navKey = ui.view === 'people' ? PEOPLE_HASH[ui.peopleType] : ui.view;
   $$('#nav a').forEach(a => a.classList.toggle('active', a.dataset.view === navKey));
   $('#nc-lead').textContent = db.contacts.filter(c => c.type === 'lead').length;
   $('#nc-client').textContent = db.contacts.filter(c => c.type === 'client').length;
@@ -285,10 +405,14 @@ function render() {
   $('#nc-tasks').textContent = due || '';
   $('#nc-tasks').title = due ? `${due} due today or overdue` : '';
 
+  const act = document.activeElement;
+  const fkey = act?.dataset?.filter, fpos = fkey && act.tagName === 'INPUT' ? act.selectionStart : null;
   const v = $('#view');
   v.innerHTML = ({ overview: viewOverview, pipeline: viewPipeline, people: viewPeople, companies: viewCompanies, tasks: viewTasks })[ui.view]();
   if (ui.view === 'pipeline') bindBoard();
   renderDrawer();
+  if (fkey) { const n = $(`[data-filter="${fkey}"]`); if (n) { n.focus(); if (fpos != null) n.setSelectionRange(fpos, fpos); } }
+  showSaveState();
 }
 
 /* ---------- Stats ---------- */
@@ -367,12 +491,23 @@ function feed(acts, showWho) {
       </div></li>`;
   }).join('')}</ul>`;
 }
+function welcome() {
+  if (!ready || db.contacts.length || db.companies.length || db.deals.length) return '';
+  return `<div class="panel welcome" data-testid="welcome">
+    <img src="assets/emblem.png" alt="" width="72" height="72">
+    <div class="welcome-text"><h2>Welcome to Silverback CRM</h2>
+      <p>Your CRM is empty. Add your first lead to get started, or load sample data to explore every feature first (you can erase it later from the sidebar).</p>
+      <div class="welcome-actions">
+        <button class="btn primary" data-action="new-contact" data-type="lead">${icon('plus')}Add your first lead</button>
+        <button class="btn" data-action="load-sample">${icon('refresh')}Load sample data</button>
+      </div></div></div>`;
+}
 function viewOverview() {
   const open = db.deals.filter(d => d.stage !== 'won');
   const max = Math.max(1, ...STAGES.map(s => sum(db.deals.filter(d => d.stage === s.id), d => d.value)));
   const recent = [...db.activities].sort(byNewest).slice(0, 8);
   const closingSoon = open.filter(d => d.expectedClose && daysBetween(today(), d.expectedClose) <= 14).sort((a, b) => a.expectedClose.localeCompare(b.expectedClose));
-  return `${statCards()}
+  return `${welcome()}${statCards()}
   <div class="grid-2">
     <div class="stack">
       <div class="panel" data-testid="followups-panel">
@@ -537,7 +672,7 @@ function viewPeople() {
   return `
   <div class="toolbar">
     <div class="tabs" role="tablist">
-      ${['all', 'lead', 'client', 'contact'].map(t => `<a class="tab ${type === t ? 'on' : ''}" role="tab" aria-selected="${type === t}" href="#people/${t}">${t === 'all' ? 'All' : TYPES[t].name + 's'} <span class="n">${counts[t]}</span></a>`).join('')}
+      ${['all', 'lead', 'client', 'contact'].map(t => `<a class="tab ${type === t ? 'on' : ''}" role="tab" aria-selected="${type === t}" href="#${PEOPLE_HASH[t]}">${t === 'all' ? 'All' : TYPES[t].name + 's'} <span class="n">${counts[t]}</span></a>`).join('')}
     </div>
     <div class="filter-search">${icon('search')}<input class="input" data-filter="people.q" value="${esc(f.q)}" placeholder="Name, email, phone…" aria-label="Filter people"></div>
     <select class="input" data-filter="people.company" aria-label="Company">${companyOptions(f.company)}</select>
@@ -654,11 +789,15 @@ function renderDrawer() {
   const rec = d && byId(d.kind === 'contact' ? 'contacts' : 'companies', d.id);
   if (!rec) { ui.drawer = null; el.hidden = true; scrim.hidden = true; el.innerHTML = ''; return; }
   const keepScroll = el.querySelector('.drawer-body')?.scrollTop || 0;
-  const draft = el.querySelector('#composer-text')?.value || '';
+  const oldTa = el.querySelector('#composer-text');
+  const draft = oldTa?.value || '';
+  const hadFocus = oldTa && document.activeElement === oldTa, sel = hadFocus ? [oldTa.selectionStart, oldTa.selectionEnd] : null;
   el.innerHTML = d.kind === 'contact' ? contactDrawer(rec) : companyDrawer(rec);
   el.hidden = false; scrim.hidden = false;
   const body = el.querySelector('.drawer-body'); if (body) body.scrollTop = keepScroll;
-  const ta = el.querySelector('#composer-text'); if (ta && draft && el.dataset.for === d.id) ta.value = draft;
+  const ta = el.querySelector('#composer-text');
+  if (ta && draft && el.dataset.for === d.id) ta.value = draft;
+  if (ta && hadFocus && el.dataset.for === d.id) { ta.focus(); ta.setSelectionRange(sel[0], sel[1]); }
   el.dataset.for = d.id;
 }
 function contactDrawer(c) {
@@ -872,7 +1011,7 @@ function editDeal(id, preset = {}) {
         commit('Deal added');
       }
     },
-    onDelete: d ? () => { if (confirm(`Delete deal “${d.title}”?`)) { db.deals = db.deals.filter(x => x.id !== d.id); commit('Deal deleted'); } } : null,
+    onDelete: d ? async () => { if (await ask(`Delete the deal “${d.title}”?`)) { db.deals = db.deals.filter(x => x.id !== d.id); commit('Deal deleted'); } } : null,
   });
 }
 function editTask(id, preset = {}) {
@@ -893,10 +1032,10 @@ function editTask(id, preset = {}) {
     onDelete: t ? () => { db.tasks = db.tasks.filter(x => x.id !== t.id); commit('Task deleted'); } : null,
   });
 }
-function deleteContact(id) {
+async function deleteContact(id) {
   const c = byId('contacts', id); if (!c) return;
   const n = dealsOfContact(id).length;
-  if (!confirm(`Delete ${c.name}?${n ? ` Their ${n} deal(s),` : ''} tasks and activity will also be removed.`)) return;
+  if (!await ask(`Delete ${c.name}?${n ? ` Their ${n} deal(s),` : ' Their'} tasks and activity will also be removed.`)) return;
   db.contacts = db.contacts.filter(x => x.id !== id);
   db.deals = db.deals.filter(x => x.contactId !== id);
   db.tasks = db.tasks.filter(x => x.contactId !== id);
@@ -904,9 +1043,9 @@ function deleteContact(id) {
   if (ui.drawer?.id === id) ui.drawer = null;
   commit(`${c.name} deleted`);
 }
-function deleteCompany(id) {
+async function deleteCompany(id) {
   const co = byId('companies', id); if (!co) return;
-  if (!confirm(`Delete ${co.name}? People stay, but are unlinked from the company.`)) return;
+  if (!await ask(`Delete ${co.name}? Its people stay, but are unlinked from the company.`)) return;
   db.companies = db.companies.filter(x => x.id !== id);
   db.contacts.forEach(c => { if (c.companyId === id) c.companyId = ''; });
   if (ui.drawer?.id === id) ui.drawer = null;
@@ -1001,14 +1140,38 @@ const actions = {
   'delete-activity': (el) => { db.activities = db.activities.filter(a => a.id !== el.dataset.id); commit('Entry deleted'); },
   'convert': (el) => { const c = byId('contacts', el.dataset.id); c.type = 'client'; logActivity(c.id, 'note', 'Converted from lead to client'); commit(`${c.name} is now a client`); },
   'clear-filters': (el) => { const s = el.dataset.scope; Object.keys(ui[s]).forEach(k => { if (k !== 'sort' && k !== 'status') ui[s][k] = ''; }); render(); },
-  'export': () => {
-    const blob = new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' });
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `silverback-crm-backup-${today()}.json`; a.click();
+  'export': async () => {
+    const json = JSON.stringify(db, null, 2);
+    const filename = `silverback-crm-backup-${today()}.json`;
+    if (hosted()) {
+      let dl = null; try { dl = await window.claude.use('downloads'); } catch (e) { dl = null; }
+      if (dl) {
+        try { await dl.save({ filename, data: json }); toast('Backup saved'); return; }
+        catch (e) { if (e && e.code === 'declined') return; }
+      }
+      showBackupText(json); return;
+    }
+    const blob = new Blob([json], { type: 'application/json' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = filename; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000); toast('Backup downloaded');
   },
-  'import': () => $('#import-file').click(),
-  'reset-demo': () => { if (confirm('Replace all data with the demo data?')) { db = seed(); ui.drawer = null; commit('Demo data restored'); } },
-  'erase': () => { if (confirm('Erase ALL contacts, companies, deals, tasks and activity? This cannot be undone (export a backup first).')) { db = emptyDb(); ui.drawer = null; commit('Everything erased — start fresh'); } },
+  'import': () => openImport(),
+  'pick-file': () => $('#import-file').click(),
+  'copy-backup': async (el) => {
+    const ta = $('#backup-text');
+    try { await navigator.clipboard.writeText(ta.value); el.textContent = 'Copied'; }
+    catch (e) { ta.focus(); ta.select(); el.textContent = 'Press Ctrl+C / ⌘C to copy'; }
+  },
+  'load-sample': async () => {
+    if (!ready) return;
+    const has = db.contacts.length || db.companies.length || db.deals.length;
+    if (has && !await ask('Replace everything with the sample data? Your current records will be removed.', 'Replace')) return;
+    db = seed(); ui.drawer = null; commit('Sample data loaded');
+  },
+  'erase': async () => {
+    if (!await ask('Erase ALL contacts, companies, deals, tasks and activity? This cannot be undone — export a backup first.', 'Erase everything')) return;
+    db = emptyDb(); ui.drawer = null; commit('Everything erased — start fresh');
+  },
 };
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-action]');
@@ -1038,22 +1201,59 @@ document.addEventListener('input', e => {
   if (isText) { const n = $(`[data-filter="${key}"]`); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }
 });
 
+async function importText(text) {
+  let data;
+  try { data = JSON.parse(text); } catch (e) { toast('That is not valid backup text'); return; }
+  if (!data || !Array.isArray(data.contacts) || !Array.isArray(data.deals)) { toast('That is not a Silverback CRM backup'); return; }
+  if (!await ask(`Import ${data.contacts.length} contacts and ${data.deals.length} deals? This replaces your current data.`, 'Import')) return;
+  const clean = emptyDb();
+  for (const c of COLLS) clean[c] = (Array.isArray(data[c]) ? data[c] : []).filter(x => x && typeof x === 'object' && typeof x.id === 'string' && /^[A-Za-z0-9_.~:@+-]{1,100}$/.test(x.id));
+  db = clean; ui.drawer = null; commit('Backup imported');
+}
+function openImport() {
+  openForm({
+    title: 'Import a backup', submitLabel: 'Import',
+    fields: [{ name: 'json', label: 'Paste the backup text here, or choose the backup file', type: 'textarea', required: true, span: 1, placeholder: '{ "contacts": [ … ] }' }],
+    onSubmit: (v) => importText(v.json),
+  });
+  $('#modal-form .modal-body').insertAdjacentHTML('beforeend', `<div class="field span2"><button type="button" class="btn sm" data-action="pick-file">${icon('upload')}Choose backup file…</button></div>`);
+}
+function showBackupText(json) {
+  openForm({
+    title: 'Your backup', submitLabel: 'Done',
+    fields: [{ name: 'backup', label: 'Copy this text and keep it somewhere safe. To restore it, use Import backup.', type: 'textarea', span: 1 }],
+    values: { backup: json }, onSubmit: () => {},
+  });
+  const ta = $('#f-backup'); ta.id = 'backup-text'; ta.readOnly = true; ta.rows = 10;
+  $('#modal-form .modal-body').insertAdjacentHTML('beforeend', `<div class="field span2"><button type="button" class="btn sm" data-action="copy-backup">Copy to clipboard</button></div>`);
+}
 $('#import-file').addEventListener('change', async e => {
   const file = e.target.files[0]; e.target.value = ''; if (!file) return;
-  try {
-    const data = JSON.parse(await file.text());
-    if (!data || !Array.isArray(data.contacts) || !Array.isArray(data.deals)) throw new Error('Not a Silverback CRM backup');
-    if (!confirm(`Import ${data.contacts.length} contacts and ${data.deals.length} deals? This replaces current data.`)) return;
-    db = { ...emptyDb(), ...data }; ui.drawer = null; commit('Backup imported');
-  } catch (err) { alert('Could not import: ' + err.message); }
+  if ($('#modal').open) $('#modal').close();
+  importText(await file.text());
 });
 
 window.addEventListener('hashchange', route);
-window.addEventListener('storage', e => { if (e.key === STORE_KEY) { db = load(); render(); } });
+window.addEventListener('storage', e => { if (mode === 'local' && e.key === STORE_KEY) { db = loadLocal() || emptyDb(); render(); } });
 
-hydrateIcons();
-route();
+function hosted() { return !!(window.claude && typeof window.claude.use === 'function'); }
+async function boot() {
+  hydrateIcons();
+  if (hosted()) {
+    setLoading('Opening your CRM…');
+    const slow = setTimeout(() => setLoading('Still connecting to your saved data…', true), 10000);
+    let store = null;
+    try { store = await window.claude.use('db'); } catch (e) { store = null; }
+    clearTimeout(slow);
+    if (store) { startCloud(store); route(); return; }
+    setLoading(null);
+  }
+  mode = 'local'; ready = true;
+  db = loadLocal() || emptyDb();
+  route();
+}
+boot();
 
 // Expose a tiny handle for debugging / automated tests.
-window.SilverbackCRM = window.LibroCRM = { get db() { return db; }, today, money };
+window.SilverbackCRM = { get db() { return db; }, get mode() { return mode; }, get ready() { return ready; }, today, money };
 })();

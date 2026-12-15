@@ -24,13 +24,21 @@ const parseMoney = (s) => Number(String(s).replace(/[^\d.-]/g, ''));
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error' && !/fonts\.(googleapis|gstatic)/.test(m.text())) errors.push(m.text()); });
-  page.on('dialog', d => d.accept());           // auto-confirm confirm() prompts
-  const db = () => page.evaluate(() => JSON.parse(JSON.stringify(window.LibroCRM.db)));
+  page.on('dialog', d => { errors.push('native dialog used: ' + d.message()); d.dismiss(); });  // hosted pages cannot use confirm()
+  const db = () => page.evaluate(() => JSON.parse(JSON.stringify(window.SilverbackCRM.db)));
 
   await page.goto(URL);
   await page.evaluate(() => localStorage.clear());
   await page.goto(URL + '#overview');
   await page.waitForSelector('[data-testid="stats"]');
+
+  await step('First run: empty CRM shows a welcome with "Load sample data"', async () => {
+    await page.waitForSelector('[data-testid="welcome"]');
+    assert.strictEqual(await page.locator('[data-stat="leads"] .stat-value').textContent(), '0');
+    assert.ok((await page.locator('#save-state').textContent()).includes('this browser'));
+    await page.click('[data-testid="welcome"] [data-action="load-sample"]');
+    await page.waitForSelector('[data-testid="welcome"]', { state: 'detached' });
+  });
 
   await step('Overview loads with demo data and no JS errors', async () => {
     assert.strictEqual(await page.locator('#page-title').textContent(), 'Overview');
@@ -145,12 +153,12 @@ const parseMoney = (s) => Number(String(s).replace(/[^\d.-]/g, ''));
     assert.strictEqual(r.type, 'lead');
     assert.ok(d.companies.find(c => c.id === r.companyId && c.name === 'Panadería Paredes'), 'company auto-created');
     await page.keyboard.press('Escape');
-    await page.goto(URL + '#people/lead');
+    await page.goto(URL + '#leads');
     await page.waitForSelector('[data-testid="people-table"] tr:has-text("Regina Paredes")');
   });
 
   await step('Activity log: log a call and an email on a client', async () => {
-    await page.goto(URL + '#people/client');
+    await page.goto(URL + '#clients');
     await page.click('[data-testid="people-table"] tr:has-text("Mariana Ortega")');
     await page.waitForSelector('#drawer:not([hidden])');
     const before = await page.locator('#drawer [data-testid="activity"]').count();
@@ -208,7 +216,7 @@ const parseMoney = (s) => Number(String(s).replace(/[^\d.-]/g, ''));
   });
 
   await step('People filters: source + company + accent-insensitive search', async () => {
-    await page.goto(URL + '#people/all');
+    await page.goto(URL + '#people');
     await page.selectOption('[data-filter="people.source"]', 'Referral');
     const rows = await page.locator('[data-testid="people-table"] tbody tr').count();
     const d = await db();
@@ -240,6 +248,10 @@ const parseMoney = (s) => Number(String(s).replace(/[^\d.-]/g, ''));
     assert.strictEqual(await page.evaluate(() => window.__pwned), undefined);
     assert.ok((await page.locator('#drawer h2').textContent()).includes('<img'));
     await page.click('#drawer [data-action="delete-contact"]');
+    await page.click('#confirm button[value="cancel"]');
+    assert.ok(await page.locator('#drawer').isVisible(), 'cancel keeps the contact');
+    await page.click('#drawer [data-action="delete-contact"]');
+    await page.click('#confirm-ok');
     await page.waitForSelector('#drawer', { state: 'hidden' });
   });
 
@@ -260,6 +272,67 @@ const parseMoney = (s) => Number(String(s).replace(/[^\d.-]/g, ''));
     assert.ok(overflow <= 1, 'overflow ' + overflow);
     if (SHOTS) await mp.screenshot({ path: `${SHOTS}/5-mobile.png` });
     await m.close();
+  });
+
+  await step('Erase everything asks first, then empties the CRM', async () => {
+    await page.click('[data-action="erase"]');
+    await page.click('#confirm-ok');
+    await page.goto(URL + '#overview');
+    await page.waitForSelector('[data-testid="welcome"]');
+    assert.strictEqual((await db()).contacts.length, 0);
+  });
+
+  await step('Online mode: sample data, edits and deletes sync to the store; remote changes appear live', async () => {
+    const c2 = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    await c2.addInitScript(() => {
+      const F = window.__fake = { docs: new Map(), listeners: new Map(), saves: [] };
+      const meta = { fromCache: false, hasPendingWrites: false };
+      F.emit = (coll) => {
+        const docs = [...F.docs].filter(([p]) => p.split('/')[0] === coll)
+          .map(([p, b]) => ({ id: p.split('/')[1], exists: true, data: () => b, metadata: meta }));
+        (F.listeners.get(coll) || []).forEach(cb => cb({ docs, size: docs.length, empty: !docs.length, docChanges: () => [], metadata: meta }));
+      };
+      const api = {
+        collection: (c) => ({ onSnapshot: (cb) => { if (!F.listeners.has(c)) F.listeners.set(c, []); F.listeners.get(c).push(cb); setTimeout(() => F.emit(c), 30); return () => {}; } }),
+        doc: (p) => ({
+          set: async (b) => { await new Promise(r => setTimeout(r, 3)); F.docs.set(p, Object.freeze(JSON.parse(JSON.stringify(b)))); F.emit(p.split('/')[0]); },
+          delete: async () => { await new Promise(r => setTimeout(r, 3)); F.docs.delete(p); F.emit(p.split('/')[0]); },
+        }),
+      };
+      window.claude = { use: async (n) => n === 'db' ? api : n === 'downloads' ? { save: async (r) => { F.saves.push(r); return { status: 'saved' }; } } : null };
+    });
+    const p = await c2.newPage();
+    p.setDefaultTimeout(8000);
+    p.on('pageerror', e => errors.push('online: ' + e.message));
+    p.on('dialog', d => { errors.push('online native dialog'); d.dismiss(); });
+    await p.goto(URL + '#overview');
+    await p.waitForSelector('[data-testid="welcome"]');
+    assert.strictEqual(await p.evaluate(() => window.SilverbackCRM.mode), 'cloud');
+    await p.click('[data-testid="welcome"] [data-action="load-sample"]');
+    await p.waitForFunction(() => document.querySelector('#save-state').textContent.includes('saved online'));
+    const counts = await p.evaluate(() => { const c = {}; for (const k of window.__fake.docs.keys()) { const n = k.split('/')[0]; c[n] = (c[n] || 0) + 1; } return c; });
+    const local = await p.evaluate(() => Object.fromEntries(['companies', 'contacts', 'deals', 'activities', 'tasks'].map(k => [k, window.SilverbackCRM.db[k].length])));
+    assert.deepStrictEqual(counts, local, 'every record stored as its own document');
+    // drag a deal -> stored stage changes
+    await p.goto(URL + '#pipeline');
+    await p.locator('.deal', { hasText: 'Fleet routing pilot' }).dragTo(p.locator('.col[data-stage="proposal"] .col-body'));
+    await p.waitForFunction(() => [...window.__fake.docs.values()].some(b => b.title === 'Fleet routing pilot' && b.stage === 'proposal'));
+    // another device adds a lead -> appears without reload
+    await p.evaluate(() => { window.__fake.docs.set('contacts/remote1', Object.freeze({ id: 'remote1', name: 'Remote Rita', type: 'lead', companyId: '', createdAt: window.SilverbackCRM.today() })); window.__fake.emit('contacts'); });
+    await p.goto(URL + '#leads');
+    await p.waitForSelector('[data-testid="people-table"] tr:has-text("Remote Rita")');
+    // delete from this device -> removed from the store
+    await p.click('tr:has-text("Remote Rita")');
+    await p.click('#drawer [data-action="delete-contact"]');
+    await p.click('#confirm-ok');
+    await p.waitForFunction(() => !window.__fake.docs.has('contacts/remote1'));
+    // export uses the downloads capability
+    await p.click('[data-action="export"]');
+    await p.waitForFunction(() => window.__fake.saves.length === 1);
+    const saved = await p.evaluate(() => window.__fake.saves[0]);
+    assert.ok(saved.filename.endsWith('.json') && JSON.parse(saved.data).contacts.length > 0);
+    if (SHOTS) await p.screenshot({ path: `${SHOTS}/6-online.png` });
+    await c2.close();
   });
 
   await step('No JS errors during the whole run', async () => assert.deepStrictEqual(errors, []));

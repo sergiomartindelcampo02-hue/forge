@@ -7,7 +7,13 @@ The Silverback CRM, styled in the brand colours: black `#050505` and gold `#F6BA
 A local, single-user CRM that runs entirely in your browser. No server, no account, no build step.
 All data is saved on your computer (browser `localStorage`). Amounts are in **MXN**.
 
-## Run it
+## Online version
+
+Published at https://claude.ai/artifact/GDLD6nDWoJS6k7CrnE1EAd (private to the owner until shared).
+Online, every record is saved on Claude's servers and syncs live across devices; teammates invited
+as Contributor or Editor share the same data. Viewers can't read the data.
+
+## Run it locally
 
 Double-click `index.html`. That's it.
 
@@ -19,8 +25,8 @@ python3 -m http.server 8765
 # open http://localhost:8765
 ```
 
-The first launch loads demo data so you can try things out. When you're ready for real data use
-**Erase everything** (bottom of the sidebar). Use **Export backup** regularly. It downloads a JSON
+The first launch is empty: click **Load sample data** to explore, and **Erase everything** (bottom of
+the sidebar) when you're ready for real data. Locally, data is kept in that browser only. Use **Export backup** regularly. It downloads a JSON
 file you can bring back with **Import backup**, on this or another computer.
 
 > Data lives in the browser you use. Clearing that browser's site data deletes it, so keep backups.
