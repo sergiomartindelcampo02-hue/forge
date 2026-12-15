@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Folio · Invoices</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%231c1b19'/><text x='16' y='23' font-family='Georgia' font-style='italic' font-size='20' fill='%23f4f1ea' text-anchor='middle'>f</text></svg>">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="shell">
+  <aside class="rail">
+    <a class="wordmark" href="#/invoices"><span>Folio</span><small>invoices</small></a>
+    <a class="btn btn-accent rail-new" href="#/invoice/new" data-testid="nav-new">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>New invoice
+    </a>
+    <nav>
+      <a href="#/invoices" data-nav="invoices" data-testid="nav-invoices">Invoices</a>
+      <a href="#/clients" data-nav="clients" data-testid="nav-clients">Clients</a>
+      <a href="#/business" data-nav="business" data-testid="nav-business">Business</a>
+    </nav>
+    <div class="rail-owed">
+      <span>Still owed</span>
+      <strong id="rail-owed" data-testid="rail-owed">—</strong>
+    </div>
+  </aside>
+  <main id="view" tabindex="-1"></main>
+</div>
+<div id="toasts" aria-live="polite"></div>
+<dialog id="confirm">
+  <form method="dialog">
+    <h3 id="confirm-title">Are you sure?</h3>
+    <p id="confirm-body"></p>
+    <div class="row-end">
+      <button class="btn btn-ghost" value="cancel">Cancel</button>
+      <button class="btn btn-danger" value="ok" data-testid="confirm-ok">Delete</button>
+    </div>
+  </form>
+</dialog>
+<script src="app.js"></script>
+</body>
+</html>
