@@ -1217,7 +1217,7 @@ function viewQuoteList() {
         `<button class="tab ${f.status === k ? 'on' : ''}" role="tab" aria-selected="${f.status === k}" data-action="quote-status-filter" data-status="${k}">${l} <span class="n">${k === 'all' ? all.length : by(k).length}</span></button>`).join('')}</div>
       <div class="filter-search">${icon('search')}<input class="input" data-filter="quotes.q" value="${esc(f.q)}" placeholder="Filter cotizaciones…" aria-label="Filter cotizaciones" style="width:200px"></div>
       <span class="grow"></span>
-      <button class="btn primary" data-action="new-quote">${icon('plus')}New cotización</button>
+      <button class="btn primary" data-action="new-quote">${icon('plus')}New quote</button>
     </div>
     ${list.length ? `<div class="table-wrap" style="border:0;border-radius:0"><table data-testid="quotes-table">
       <thead><tr><th>Number</th><th>Client</th><th>Concept</th><th>Date</th><th class="num">Total</th><th>Status</th></tr></thead>
@@ -1265,7 +1265,7 @@ function viewBusiness() {
     </dl></div></div>
     <div class="panel"><div class="panel-head">${icon('note')}<h2>How cotizaciones work</h2></div><div class="panel-body q-help">
       <p><b>1.</b> Set your prices once in the <b>Machote</b>.</p>
-      <p><b>2.</b> Open a client and choose <b>New cotización</b>, or start one here.</p>
+      <p><b>2.</b> Open a client and choose <b>New quote</b>, or start one here.</p>
       <p><b>3.</b> Add services from the machote, change quantities or prices, and tick <b>Factura</b> if the client needs one (adds 16% IVA).</p>
       <p><b>4.</b> Download the PDF and send it. Mark it <b>Sent</b>, then <b>Accepted</b> to add it to your pipeline as won.</p>
     </div></div></div>`;
@@ -1530,7 +1530,7 @@ async function downloadQuotePdf(q, btn) {
 function quotesSection(c) {
   const qs = quotesOf(c.id);
   return `<div class="section" data-testid="quotes-section"><div class="section-head"><h3>Cotizaciones · ${qs.length}</h3>
-    <span class="right"><button class="btn sm" data-action="new-quote" data-contact="${c.id}">${icon('plus')}New cotización</button></span></div>
+    <span class="right"><button class="btn sm" data-action="new-quote" data-contact="${c.id}">${icon('plus')}New quote</button></span></div>
     ${qs.length ? `<div class="panel">${qs.map(q => `<div class="ret-row" data-action="open-quote" data-id="${q.id}" role="button" tabindex="0">
       <span class="mono" style="font-size:12px">${esc(q.number)}</span>
       <div class="fu-main"><div class="fu-name">${esc(q.title || 'Cotización')}</div><div class="fu-task">${esc(fmtDate(q.date))} · ${money2(quoteTotals(q).total)}${q.iva ? ' con IVA' : ''}</div></div>
