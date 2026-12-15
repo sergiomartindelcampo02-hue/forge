@@ -44,6 +44,7 @@ and the browser-tab icon (`favicon.png`). Brand colours are set at the top of `s
 | **Pipeline** | Board with New lead → Qualified → Proposal → Negotiation → Won. Drag cards between stages (or use the → button on a card). Each column shows deal count and total value. Filter by text, company, close date |
 | **Leads / Clients / All contacts** | People with type, company, source, last activity, next task and open pipeline. Filter by company and source, sort, search |
 | **Retainers** | Clients on a monthly retainer: fee, status, start date, billing day and scope. Each lists what you produce every month (e.g. 12 Instagram posts, 4 blog articles) with a +/− counter, so you see progress and who is behind pace. Shows monthly recurring revenue (MRR) |
+| **Deadlines** | Each deliverable is either spread evenly through the month or all due by a set day. A **Production due** list (on the Overview and Tasks pages) shows what is overdue, due today or due in the next 7 days, with a "+1 done" button. The Retainers menu badge turns gold with the overdue count, and the Retainers table shows each client's next deadline |
 | **Companies** | Accounts with their people, open pipeline and won revenue |
 | **Contact panel** | Click anyone to log calls, emails, meetings and notes, add follow-ups and deals, or convert a lead to a client |
 | **Tasks** | Tasks with due dates; Open / Today / Overdue / Upcoming / Done; "Who to follow up with today" list |

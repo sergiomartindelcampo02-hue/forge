@@ -319,6 +319,37 @@ const parseMoney = (s) => Number(String(s).replace(/[^\d.-]/g, ''));
     await page.keyboard.press('Escape');
   });
 
+  await step('Deadlines: overdue deliverables show in Production due; +1 done clears them', async () => {
+    // Make Valeria's SEO report due on day 1 through the form, so it is overdue whatever today is (except the 1st).
+    await page.goto(URL + '#retainers');
+    await page.click('[data-testid="retainers-table"] tr:has-text("Valeria")');
+    const seo = page.locator('#drawer [data-testid="deliverable"]', { hasText: 'SEO report' });
+    await seo.locator('[data-action="edit-deliverable"]').click();
+    await page.selectOption('#f-schedule', 'deadline');
+    await page.fill('#f-dueDay', '1');
+    await page.click('#modal-form button[type="submit"]');
+    await page.waitForSelector('#drawer [data-testid="deliverable"]:has-text("All due by day 1")');
+    const d = await db();
+    const v = d.contacts.find(c => c.name.startsWith('Valeria')).deliverables.find(x => x.name === 'SEO report');
+    assert.strictEqual(v.schedule, 'deadline'); assert.strictEqual(v.dueDay, 1);
+    await page.keyboard.press('Escape');
+    if (new Date().getDate() === 1) return;
+    await page.goto(URL + '#overview');
+    const row = page.locator('[data-testid="production-due"]', { hasText: 'SEO report' });
+    await row.waitFor();
+    assert.ok((await row.textContent()).includes('overdue'), 'shows as overdue');
+    assert.ok(await page.locator('#nc-ret.hot').count(), 'nav badge turns hot when something is overdue');
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/9-production-due.png` });
+    await row.locator('[data-step="1"]').click();
+    await page.waitForFunction(() => ![...document.querySelectorAll('[data-testid="production-due"]')].some(e => e.textContent.includes('SEO report')));
+    // the Tasks page shows the same reminders
+    await page.goto(URL + '#tasks');
+    await page.waitForSelector('[data-testid="production-panel"]');
+    // the retainers table shows a next-deadline column
+    await page.goto(URL + '#retainers');
+    assert.ok(await page.locator('[data-testid="retainers-table"] th:text-is("Next deadline")').count());
+  });
+
   await step('Erase everything asks first, then empties the CRM', async () => {
     await page.click('[data-action="erase"]');
     await page.click('#confirm-ok');

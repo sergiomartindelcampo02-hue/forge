@@ -269,11 +269,82 @@ function production(c, key = monthKey()) {
   const done = sum(ds, d => Math.min((d.done || {})[key] || 0, d.perMonth));
   return { target, done, pct: target ? done / target : 0 };
 }
+/* Deadlines: each deliverable's items get due dates this month.
+   'even' spreads them through the month (from the retainer's start day if it began this month);
+   'deadline' makes them all due on a set day. */
+function slotDates(c, d) {
+  const now = new Date(), y = now.getFullYear(), m = now.getMonth();
+  const D = new Date(y, m + 1, 0).getDate();
+  const start = c.retainer?.startDate || '';
+  const startDay = start.slice(0, 7) === monthKey() ? +start.slice(8, 10) : 1;
+  const N = d.perMonth || 0;
+  return Array.from({ length: N }, (_, i) => {
+    let day;
+    if (d.schedule === 'deadline') day = Math.max(startDay, Math.min(D, +d.dueDay || D));
+    else { const span = D - startDay + 1; day = startDay - 1 + Math.max(1, Math.ceil((i + 1) * span / N)); }
+    return isoDate(new Date(y, m, day));
+  });
+}
+function deliverableStatus(c, d) {
+  const n = (d.done || {})[monthKey()] || 0;
+  const slots = slotDates(c, d), t = today();
+  const remaining = slots.slice(n);
+  return {
+    n, N: slots.length,
+    overdue: remaining.filter(x => x < t).length,
+    dueToday: remaining.filter(x => x === t).length,
+    next: remaining.find(x => x >= t) || null,
+    shouldBy: slots.filter(x => x <= t).length,
+  };
+}
+function dueBadge(st) {
+  if (st.n >= st.N) return '<span class="badge done">Done this month</span>';
+  if (st.overdue) return `<span class="badge late">${st.overdue} overdue</span>`;
+  if (st.dueToday) return `<span class="badge today">${st.dueToday > 1 ? st.dueToday + ' due today' : 'Due today'}</span>`;
+  return st.next ? `<span class="badge">Due ${esc(relDay(st.next).toLowerCase())}</span>` : '';
+}
+/* Everything overdue, due today, or due within `days` days, most urgent first. */
+function productionDue(days = 7) {
+  const out = [];
+  for (const c of db.contacts.filter(isActiveRetainer)) for (const d of c.deliverables || []) {
+    const st = deliverableStatus(c, d);
+    if (st.n >= st.N) continue;
+    if (st.overdue || st.dueToday || (st.next && daysBetween(today(), st.next) <= days)) out.push({ c, d, st });
+  }
+  return out.sort((a, b) => (b.st.overdue - a.st.overdue) || (a.st.next || '9').localeCompare(b.st.next || '9'));
+}
+const overdueCount = () => productionDue(0).filter(x => x.st.overdue).length;
+const clientOverdue = (c) => (c.deliverables || []).some(d => deliverableStatus(c, d).overdue > 0);
+function nextDeadline(c) {
+  return (c.deliverables || []).map(d => deliverableStatus(c, d)).filter(st => st.n < st.N && st.next).map(st => st.next).sort()[0] || null;
+}
 function paceBadge(c) {
   const p = production(c);
   if (!isActiveRetainer(c) || !p.target) return '';
   if (p.done >= p.target) return '<span class="badge done">Complete</span>';
-  return p.pct + 0.001 < monthElapsed() ? '<span class="badge late">Behind pace</span>' : '<span class="badge today">On track</span>';
+  return clientOverdue(c) ? '<span class="badge late">Behind</span>' : '<span class="badge today">On track</span>';
+}
+function productionDuePanel(limit) {
+  const items = productionDue(7);
+  const body = items.length ? items.slice(0, limit || items.length).map(({ c, d, st }) => {
+    const why = st.overdue ? `${st.n} of ${st.N} done · should be ${st.shouldBy} by today`
+      : st.dueToday ? `${st.n} of ${st.N} done · ${st.dueToday} due today`
+      : `${st.n} of ${st.N} done · next one ${esc(fmtDate(st.next))}`;
+    return `<div class="fu" data-testid="production-due">
+      ${avatar(c)}
+      <div class="fu-main">
+        <div class="fu-name"><button class="link-btn" data-action="open-contact" data-id="${c.id}">${esc(c.name)}</button> <span class="muted">· ${esc(d.name)}</span></div>
+        <div class="fu-task">${why}</div>
+      </div>
+      ${dueBadge(st)}
+      <button class="btn sm" data-action="deliv-step" data-id="${c.id}" data-d="${d.id}" data-step="1" aria-label="Mark one ${esc(d.name)} for ${esc(c.name)} as produced">+1 done</button>
+    </div>`;
+  }).join('') : `<div class="empty"><strong>Nothing due this week</strong>All retainer work is on schedule.</div>`;
+  const over = items.filter(x => x.st.overdue).length;
+  return `<div class="panel" data-testid="production-panel">
+    <div class="panel-head">${icon('calendar')}<h2>Production due</h2><span class="sub">${over ? `${over} overdue · ` : ''}next 7 days</span>
+      <span class="right"><a class="btn sm ghost" href="#retainers">Retainers ${icon('arrow')}</a></span></div>
+    <div class="panel-body">${body}</div></div>`;
 }
 const DELIV_SUGGEST = ['Instagram posts', 'Carousels', 'Reels / short videos', 'Stories', 'Blog articles', 'Landing pages', 'SEO report', 'Google Ads management', 'Meta Ads campaigns', 'Newsletter', 'Photo shoot', 'Website updates'];
 
@@ -387,6 +458,9 @@ function seed() {
     [['Instagram posts', 16, 9, 15], ['Blog articles', 4, 1, 4, 'SEO-focused'], ['SEO report', 1, 0, 1], ['Newsletter', 2, 1, 2]]);
   ret(luis, 22000, -140, 15, 'Website maintenance and Google Ads.',
     [['Website updates', 4, 3, 4], ['Google Ads management', 1, 1, 1]]);
+  const sched = (c, name, dueDay) => { const x = c.deliverables.find(d => d.name === name); x.schedule = 'deadline'; x.dueDay = dueDay; };
+  sched(valeria, 'SEO report', 5);
+  sched(mariana, 'Meta Ads campaigns', 3);
   ret(tomas, 18000, -90, 10, 'Monthly carousels for LinkedIn and Instagram.', [['Carousels', 6, 0, 6]], 'paused');
   return d;
 }
@@ -440,7 +514,10 @@ function render() {
   $('#nc-client').textContent = db.contacts.filter(c => c.type === 'client').length;
   $('#nc-all').textContent = db.contacts.length;
   $('#nc-co').textContent = db.companies.length;
-  $('#nc-ret').textContent = db.contacts.filter(isActiveRetainer).length;
+  const late = overdueCount(), nr = $('#nc-ret');
+  nr.textContent = late || db.contacts.filter(isActiveRetainer).length;
+  nr.classList.toggle('hot', late > 0);
+  nr.title = late ? `${late} deliverable${late === 1 ? '' : 's'} overdue` : 'Active retainers';
   const due = dueTasks().length;
   $('#nc-tasks').textContent = due || '';
   $('#nc-tasks').title = due ? `${due} due today or overdue` : '';
@@ -550,6 +627,7 @@ function viewOverview() {
   return `${welcome()}${statCards()}
   <div class="grid-2">
     <div class="stack">
+      ${db.contacts.some(isActiveRetainer) ? productionDuePanel(8) : ''}
       <div class="panel" data-testid="followups-panel">
         <div class="panel-head">${icon('bell')}<h2>Follow up today</h2><span class="sub">${dueTasks().length} due</span>
           <span class="right"><a class="btn sm ghost" href="#tasks">All tasks ${icon('arrow')}</a></span></div>
@@ -814,9 +892,12 @@ function viewTasks() {
       </div>
       <div data-testid="task-list">${list.length ? list.map(t => taskRow(t)).join('') : '<div class="empty">Nothing here.</div>'}</div>
     </div>
+    <div class="stack">
     <div class="panel" data-testid="followups-panel">
       <div class="panel-head">${icon('bell')}<h2>Who to follow up with today</h2><span class="sub">${dueTasks().length}</span></div>
       <div class="panel-body">${followUpList()}</div>
+    </div>
+    ${db.contacts.some(isActiveRetainer) ? productionDuePanel() : ''}
     </div>
   </div>`;
 }
@@ -831,7 +912,8 @@ function viewRetainers() {
   const list = retainerClients().sort((a, b) => (isActiveRetainer(b) - isActiveRetainer(a)) || (b.retainer.fee - a.retainer.fee));
   const active = list.filter(isActiveRetainer);
   const tot = active.reduce((a, c) => { const p = production(c); a.t += p.target; a.d += p.done; return a; }, { t: 0, d: 0 });
-  const behind = active.filter(c => { const p = production(c); return p.target && p.done < p.target && p.pct + 0.001 < monthElapsed(); }).length;
+  const behind = active.filter(clientOverdue).length;
+  const late = overdueCount();
   const month = monthName(monthKey());
   return `<div class="stats" data-testid="retainer-stats">
     <div class="stat" style="--c:var(--accent)" data-stat="mrr"><div class="stat-label">${icon('repeat')}Monthly recurring revenue</div>
@@ -840,11 +922,11 @@ function viewRetainers() {
       <div class="stat-value">${active.length}</div><div class="stat-sub">${list.length - active.length} paused</div></div>
     <div class="stat" style="--c:var(--s-qualified)" data-stat="produced"><div class="stat-label">${icon('check')}Produced in ${esc(month)}</div>
       <div class="stat-value">${tot.d}<span class="cur">of ${tot.t}</span></div><div class="stat-sub"><b>${tot.t ? Math.round(tot.d / tot.t * 100) : 0}%</b> of this month's work</div></div>
-    <div class="stat" style="--c:var(--danger)" data-stat="behind"><div class="stat-label">${icon('bell')}Behind pace</div>
-      <div class="stat-value">${behind}</div><div class="stat-sub">${Math.round(monthElapsed() * 100)}% of ${esc(month)} has passed</div></div>
+    <div class="stat" style="--c:var(--danger)" data-stat="behind"><div class="stat-label">${icon('bell')}Behind schedule</div>
+      <div class="stat-value">${behind}</div><div class="stat-sub">${late ? `<b>${late}</b> deliverable${late === 1 ? '' : 's'} overdue` : 'Nothing overdue'}</div></div>
   </div>
   ${list.length ? `<div class="table-wrap"><table data-testid="retainers-table">
-    <thead><tr><th>Client</th><th>Status</th><th class="num">Fee / month</th><th>Since</th><th>Bills on</th><th>${esc(month)} production</th><th></th></tr></thead>
+    <thead><tr><th>Client</th><th>Status</th><th class="num">Fee / month</th><th>Since</th><th>Bills on</th><th>${esc(month)} production</th><th>Next deadline</th><th></th></tr></thead>
     <tbody>${list.map(c => { const co = companyOf(c); const r = c.retainer; return `<tr data-action="open-contact" data-id="${c.id}" tabindex="0">
       <td><div class="who">${avatar(c)}<div><div class="who-name">${esc(c.name)}</div><div class="who-sub">${esc(co?.name || '')}</div></div></div></td>
       <td><span class="pill" style="--c:${isActiveRetainer(c) ? 'var(--ok)' : 'var(--t-contact)'}">${isActiveRetainer(c) ? 'Active' : 'Paused'}</span></td>
@@ -852,6 +934,7 @@ function viewRetainers() {
       <td class="muted">${esc(fmtDate(r.startDate))}</td>
       <td class="muted">${r.billingDay ? 'Day ' + esc(r.billingDay) : '—'}</td>
       <td>${progressCell(c)}</td>
+      <td class="muted">${isActiveRetainer(c) && nextDeadline(c) ? esc(relDay(nextDeadline(c))) : '—'}</td>
       <td>${paceBadge(c)}</td></tr>`; }).join('')}</tbody></table></div>`
   : `<div class="panel"><div class="empty"><strong>No retainers yet</strong>Open a client and choose <b>Set up retainer</b> to record their monthly fee and what you produce for them.</div></div>`}`;
 }
@@ -892,8 +975,11 @@ function retainerSection(c) {
 function deliverableRow(c, d, key) {
   const n = (d.done || {})[key] || 0;
   const pct = d.perMonth ? Math.min(100, n / d.perMonth * 100) : 0;
+  const live = key === monthKey() && isActiveRetainer(c);
+  const when = d.schedule === 'deadline' ? `All due by day ${esc(d.dueDay || 'end of month')}` : 'Spread through the month';
   return `<div class="deliv ${n >= d.perMonth ? 'complete' : ''}" data-testid="deliverable">
-    <div class="deliv-main"><div class="deliv-name">${esc(d.name)}</div>${d.notes ? `<div class="task-sub">${esc(d.notes)}</div>` : ''}
+    <div class="deliv-main"><div class="deliv-name">${esc(d.name)} ${live ? dueBadge(deliverableStatus(c, d)) : ''}</div>
+      <div class="task-sub">${when}${d.notes ? ` · ${esc(d.notes)}` : ''}</div>
       <span class="prog-bar"><i style="width:${pct.toFixed(0)}%"></i></span></div>
     <div class="deliv-count mono"><b>${n}</b>/${d.perMonth}</div>
     <div class="stepper">
@@ -941,16 +1027,21 @@ function editDeliverable(cid, did) {
   const d = did ? (c.deliverables || []).find(x => x.id === did) : null;
   openForm({
     title: d ? 'Edit deliverable' : `Add deliverable · ${c.name}`, submitLabel: d ? 'Save' : 'Add',
-    values: d || { perMonth: 4 },
+    values: d ? { schedule: 'even', ...d } : { perMonth: 4, schedule: 'even' },
     fields: [
       { name: 'name', label: 'What we produce', required: true, list: DELIV_SUGGEST, span: 1, placeholder: 'e.g. Instagram posts' },
       { name: 'perMonth', label: 'How many per month', type: 'number', required: true },
+      { name: 'schedule', label: 'When is it due?', type: 'select', options: [['even', 'Spread evenly through the month'], ['deadline', 'All due by a set day']] },
+      { name: 'dueDay', label: 'Due day of the month (for a set day)', type: 'number', placeholder: 'e.g. 25' },
       { name: 'notes', label: 'Details (optional)', placeholder: 'e.g. 3 per week, brand templates' },
     ],
     onSubmit: (v) => {
       const n = Math.max(1, Math.round(v.perMonth));
-      if (d) Object.assign(d, { name: v.name, perMonth: n, notes: v.notes });
-      else (c.deliverables = c.deliverables || []).push({ id: uid(), name: v.name, perMonth: n, notes: v.notes, done: {} });
+      const day = Math.round(v.dueDay);
+      const when = { schedule: v.schedule === 'deadline' ? 'deadline' : 'even', dueDay: day >= 1 && day <= 31 ? day : '' };
+      if (when.schedule === 'deadline' && !when.dueDay) when.dueDay = 28;
+      if (d) Object.assign(d, { name: v.name, perMonth: n, notes: v.notes }, when);
+      else (c.deliverables = c.deliverables || []).push({ id: uid(), name: v.name, perMonth: n, notes: v.notes, done: {}, ...when });
       commit(d ? 'Deliverable saved' : 'Deliverable added');
     },
     onDelete: d ? async () => {
