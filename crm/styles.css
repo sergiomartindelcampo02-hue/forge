@@ -422,6 +422,36 @@ dialog::backdrop { background: rgba(0, 0, 0, .65); }
 .toast .ico { color: var(--accent); }
 @keyframes pop { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
 
+/* ---------- Retainers ---------- */
+.badge .ico { width: 11px; height: 11px; }
+.retainer-empty { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  background: var(--card); border: 1px dashed var(--line-2); border-radius: var(--r); padding: 12px 14px; }
+.retainer-card { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+  background: var(--card); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: var(--r); padding: 14px 16px; }
+.ret-fee { font: 400 24px/1.1 var(--f-display); display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; margin-bottom: 4px; }
+.ret-fee .cur { font: 500 11.5px var(--f-mono); color: var(--muted); letter-spacing: .04em; }
+.ret-scope { margin: 8px 2px 0; color: var(--ink-2); white-space: pre-wrap; }
+.ret-foot { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 8px; font-size: 12.5px; }
+.deliv { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.deliv:last-child { border-bottom: 0; }
+.deliv-main { flex: 1; min-width: 0; }
+.deliv-name { font-weight: 600; }
+.deliv .prog-bar { display: block; margin-top: 6px; }
+.deliv-count { font-size: 13px; color: var(--muted); min-width: 42px; text-align: right; }
+.deliv-count b { color: var(--ink); font-weight: 500; }
+.deliv.complete .deliv-count b { color: var(--ok); }
+.stepper { display: inline-flex; border: 1px solid var(--line-2); border-radius: 8px; overflow: hidden; }
+.stepper .icon-btn { border-radius: 0; font-size: 17px; line-height: 1; width: 34px; height: 32px; }
+.stepper .icon-btn.plus { color: var(--accent); }
+.stepper .icon-btn:disabled { opacity: .35; cursor: default; }
+.prog { display: flex; align-items: center; gap: 10px; font-size: 12.5px; min-width: 150px; }
+.prog-bar { flex: 1; height: 6px; background: var(--paper-2); border-radius: 3px; overflow: hidden; min-width: 60px; }
+.prog-bar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
+.deliv.complete .prog-bar i { background: var(--ok); }
+.ret-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+.ret-row:last-child { border-bottom: 0; }
+.ret-row:hover .fu-name { color: var(--accent); }
+
 /* ---------- Loading, welcome, confirm, save state ---------- */
 .loading {
   position: fixed; inset: 0; z-index: 200; background: var(--paper);

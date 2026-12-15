@@ -274,6 +274,51 @@ const parseMoney = (s) => Number(String(s).replace(/[^\d.-]/g, ''));
     await m.close();
   });
 
+  await step('Retainers: set up a monthly retainer, add deliverables, track production, MRR updates', async () => {
+    await page.goto(URL + '#retainers');
+    await page.waitForSelector('[data-testid="retainers-table"]');
+    const d0 = await db();
+    const mrr0 = d0.contacts.filter(c => c.retainer && c.retainer.status !== 'paused').reduce((n, c) => n + c.retainer.fee, 0);
+    assert.strictEqual(parseMoney((await page.locator('[data-stat="mrr"] .stat-value').textContent()).replace('MXN', '')), mrr0);
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/7-retainers.png`, fullPage: true });
+    // set up a retainer on a lead -> becomes a client
+    await page.goto(URL + '#leads');
+    await page.click('[data-testid="people-table"] tr:has-text("Sofía Hernández")');
+    await page.click('#drawer [data-action="edit-retainer"]');
+    await page.fill('#f-fee', '30000');
+    await page.fill('#f-scope', 'Monthly content for the plant blog and LinkedIn.');
+    await page.click('#modal-form button[type="submit"]');
+    await page.waitForSelector('#drawer [data-testid="retainer-fee"]:has-text("$30,000")');
+    assert.ok((await page.locator('#drawer .pill').first().textContent()).includes('Client'), 'lead became a client');
+    for (const [name, n] of [['Blog articles', '4'], ['Instagram posts', '8']]) {
+      await page.click('#drawer [data-action="new-deliverable"]');
+      await page.fill('#f-name', name); await page.fill('#f-perMonth', n);
+      await page.click('#modal-form button[type="submit"]');
+      await page.waitForSelector(`#drawer [data-testid="deliverable"]:has-text("${name}")`);
+    }
+    const blog = page.locator('#drawer [data-testid="deliverable"]', { hasText: 'Blog articles' });
+    await blog.locator('[data-step="1"]').click();
+    await blog.locator('[data-step="1"]').click();
+    await blog.locator('[data-step="-1"]').click();
+    await page.waitForFunction(() => document.querySelector('#drawer [data-testid="production-total"]').textContent === '1/12');
+    const d1 = await db();
+    const sofia = d1.contacts.find(c => c.name === 'Sofía Hernández');
+    assert.strictEqual(sofia.type, 'client');
+    assert.strictEqual(sofia.deliverables.find(x => x.name === 'Blog articles').done[Object.keys(sofia.deliverables.find(x => x.name === 'Blog articles').done)[0]], 1);
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/8-retainer-drawer.png` });
+    await page.keyboard.press('Escape');
+    await page.goto(URL + '#retainers');
+    assert.strictEqual(parseMoney((await page.locator('[data-stat="mrr"] .stat-value').textContent()).replace('MXN', '')), mrr0 + 30000);
+    await page.waitForSelector('[data-testid="retainers-table"] tr:has-text("Sofía Hernández")');
+    // ending the retainer asks first
+    await page.click('[data-testid="retainers-table"] tr:has-text("Sofía Hernández")');
+    await page.click('#drawer [data-action="edit-retainer"]');
+    await page.click('[data-action="modal-delete"]');
+    await page.click('#confirm-ok');
+    await page.waitForSelector('#drawer .retainer-empty');
+    await page.keyboard.press('Escape');
+  });
+
   await step('Erase everything asks first, then empties the CRM', async () => {
     await page.click('[data-action="erase"]');
     await page.click('#confirm-ok');

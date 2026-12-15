@@ -61,6 +61,7 @@ const ICONS = {
   bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
   trend: '<path d="M3 17 9 11l4 4 8-8"/><path d="M15 7h6v6"/>',
   trophy: '<path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 6H4.5a3 3 0 0 0 3.5 4M16 6h3.5a3 3 0 0 1-3.5 4M12 13v4M8.5 21h7M9.5 17h5v4h-5z"/>',
+  repeat: '<path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.7 5.6 3.7 9s-1.2 6.4-3.7 9c-2.5-2.6-3.7-5.6-3.7-9S9.5 5.6 12 3z"/>',
 };
 const icon = (name) => `<span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ''}</svg></span>`;
@@ -255,6 +256,27 @@ const lastActivity = (id) => activitiesOf(id)[0];
 const openTasksOf = (id) => tasksOf(id).filter(t => !t.done).sort((a, b) => (a.due || '9').localeCompare(b.due || '9'));
 const sum = (arr, f) => arr.reduce((n, x) => n + (+f(x) || 0), 0);
 
+/* ---------- Retainers ---------- */
+const monthKey = (off = 0) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + off); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
+const monthName = (key) => new Date(key + '-01T12:00').toLocaleDateString('en-US', { month: 'long' });
+const isActiveRetainer = (c) => !!(c.retainer && c.retainer.status !== 'paused');
+const retainerClients = () => db.contacts.filter(c => c.retainer);
+const mrr = () => sum(db.contacts.filter(isActiveRetainer), c => c.retainer.fee);
+function monthElapsed() { const d = new Date(); return d.getDate() / new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(); }
+function production(c, key = monthKey()) {
+  const ds = c.deliverables || [];
+  const target = sum(ds, d => d.perMonth);
+  const done = sum(ds, d => Math.min((d.done || {})[key] || 0, d.perMonth));
+  return { target, done, pct: target ? done / target : 0 };
+}
+function paceBadge(c) {
+  const p = production(c);
+  if (!isActiveRetainer(c) || !p.target) return '';
+  if (p.done >= p.target) return '<span class="badge done">Complete</span>';
+  return p.pct + 0.001 < monthElapsed() ? '<span class="badge late">Behind pace</span>' : '<span class="badge today">On track</span>';
+}
+const DELIV_SUGGEST = ['Instagram posts', 'Carousels', 'Reels / short videos', 'Stories', 'Blog articles', 'Landing pages', 'SEO report', 'Google Ads management', 'Meta Ads campaigns', 'Newsletter', 'Photo shoot', 'Website updates'];
+
 function logActivity(contactId, type, text, at = isoDateTime(new Date())) {
   const a = { id: uid(), contactId, type, text, at, ts: Date.now() };
   db.activities.push(a);
@@ -350,6 +372,22 @@ function seed() {
   tk('Send venue package PDF', fernanda, 4, 'email');
   tk('Thank-you note for referral', mariana, -3, 'email', true);
   tk('Intro email with portfolio', emilio, -1, 'email', true);
+
+  const mk = (off) => { const x = new Date(now); x.setDate(1); x.setMonth(x.getMonth() + off); return `${x.getFullYear()}-${pad(x.getMonth() + 1)}`; };
+  const ret = (c, fee, since, day, scope, items, status = 'active') => {
+    c.retainer = { fee, status, startDate: D(since), billingDay: day, scope };
+    c.deliverables = items.map(([name, perMonth, cur, prev, notes]) => ({
+      id: uid(), name, perMonth, notes: notes || '',
+      done: { ...(prev ? { [mk(-1)]: prev } : {}), ...(cur ? { [mk(0)]: cur } : {}) },
+    }));
+  };
+  ret(mariana, 38000, -300, 1, 'Social media management and paid ads for Grupo Altamira.',
+    [['Instagram posts', 12, 7, 12, '3 per week'], ['Reels / short videos', 4, 1, 4], ['Meta Ads campaigns', 2, 2, 2]]);
+  ret(valeria, 45000, -200, 5, 'Full digital marketing: content, SEO and a monthly report.',
+    [['Instagram posts', 16, 9, 15], ['Blog articles', 4, 1, 4, 'SEO-focused'], ['SEO report', 1, 0, 1], ['Newsletter', 2, 1, 2]]);
+  ret(luis, 22000, -140, 15, 'Website maintenance and Google Ads.',
+    [['Website updates', 4, 3, 4], ['Google Ads management', 1, 1, 1]]);
+  ret(tomas, 18000, -90, 10, 'Monthly carousels for LinkedIn and Instagram.', [['Carousels', 6, 0, 6]], 'paused');
   return d;
 }
 
@@ -376,7 +414,7 @@ function route() {
   const h = location.hash.replace(/^#/, '') || 'overview';
   const people = { people: 'all', leads: 'lead', clients: 'client', contacts: 'contact' };
   if (people[h]) { ui.view = 'people'; ui.peopleType = people[h]; }
-  else ui.view = ['overview', 'pipeline', 'companies', 'tasks'].includes(h) ? h : 'overview';
+  else ui.view = ['overview', 'pipeline', 'retainers', 'companies', 'tasks'].includes(h) ? h : 'overview';
   render();
   $('#view').scrollTop = 0;
 }
@@ -387,6 +425,7 @@ function render() {
     overview: ['Today', 'Overview'],
     pipeline: ['Sales', 'Pipeline'],
     people: ['People', { lead: 'Leads', client: 'Clients', contact: 'Contacts', all: 'All contacts' }[ui.peopleType]],
+    retainers: ['Recurring work', 'Monthly retainers'],
     companies: ['Accounts', 'Companies'],
     tasks: ['Work', 'Tasks & follow-ups'],
   };
@@ -401,6 +440,7 @@ function render() {
   $('#nc-client').textContent = db.contacts.filter(c => c.type === 'client').length;
   $('#nc-all').textContent = db.contacts.length;
   $('#nc-co').textContent = db.companies.length;
+  $('#nc-ret').textContent = db.contacts.filter(isActiveRetainer).length;
   const due = dueTasks().length;
   $('#nc-tasks').textContent = due || '';
   $('#nc-tasks').title = due ? `${due} due today or overdue` : '';
@@ -408,7 +448,7 @@ function render() {
   const act = document.activeElement;
   const fkey = act?.dataset?.filter, fpos = fkey && act.tagName === 'INPUT' ? act.selectionStart : null;
   const v = $('#view');
-  v.innerHTML = ({ overview: viewOverview, pipeline: viewPipeline, people: viewPeople, companies: viewCompanies, tasks: viewTasks })[ui.view]();
+  v.innerHTML = ({ overview: viewOverview, pipeline: viewPipeline, people: viewPeople, retainers: viewRetainers, companies: viewCompanies, tasks: viewTasks })[ui.view]();
   if (ui.view === 'pipeline') bindBoard();
   renderDrawer();
   if (fkey) { const n = $(`[data-filter="${fkey}"]`); if (n) { n.focus(); if (fpos != null) n.setSelectionRange(fpos, fpos); } }
@@ -530,6 +570,7 @@ function viewOverview() {
             <span class="amt">${money(v)} <span class="muted">· ${ds.length}</span></span></div>`;
         }).join('')}</div>
       </div>
+      ${retainerOverview()}
       <div class="panel">
         <div class="panel-head">${icon('note')}<h2>Recent activity</h2></div>
         <div class="panel-body">${feed(recent, true)}</div>
@@ -691,7 +732,7 @@ function viewPeople() {
       const co = companyOf(c); const la = lastActivity(c.id); const nt = openTasksOf(c.id)[0]; const ov = openVal(c);
       return `<tr data-action="open-contact" data-id="${c.id}" tabindex="0">
         <td><div class="who">${avatar(c)}<div><div class="who-name">${esc(c.name)}</div><div class="who-sub">${esc(c.email || c.title || '')}</div></div></div></td>
-        <td>${typePill(c.type)}</td>
+        <td>${typePill(c.type)}${c.retainer ? ` <span class="badge" title="Monthly retainer">${icon('repeat')}Retainer</span>` : ''}</td>
         <td>${co ? esc(co.name) : '<span class="muted">—</span>'}</td>
         <td class="mono" style="font-size:12.5px;white-space:nowrap">${esc(c.phone || '—')}</td>
         <td class="muted">${esc(c.source || '—')}</td>
@@ -780,6 +821,146 @@ function viewTasks() {
   </div>`;
 }
 
+/* ---------- Retainers view ---------- */
+function progressCell(c) {
+  const p = production(c);
+  if (!p.target) return '<span class="muted">No deliverables</span>';
+  return `<div class="prog"><span class="prog-bar"><i style="width:${(p.pct * 100).toFixed(0)}%"></i></span><span class="mono">${p.done}/${p.target}</span></div>`;
+}
+function viewRetainers() {
+  const list = retainerClients().sort((a, b) => (isActiveRetainer(b) - isActiveRetainer(a)) || (b.retainer.fee - a.retainer.fee));
+  const active = list.filter(isActiveRetainer);
+  const tot = active.reduce((a, c) => { const p = production(c); a.t += p.target; a.d += p.done; return a; }, { t: 0, d: 0 });
+  const behind = active.filter(c => { const p = production(c); return p.target && p.done < p.target && p.pct + 0.001 < monthElapsed(); }).length;
+  const month = monthName(monthKey());
+  return `<div class="stats" data-testid="retainer-stats">
+    <div class="stat" style="--c:var(--accent)" data-stat="mrr"><div class="stat-label">${icon('repeat')}Monthly recurring revenue</div>
+      <div class="stat-value">${money(mrr())}<span class="cur">MXN</span></div><div class="stat-sub">Per year <b>${money(mrr() * 12)}</b></div></div>
+    <div class="stat" style="--c:var(--s-won)" data-stat="retainers"><div class="stat-label">${icon('star')}Active retainers</div>
+      <div class="stat-value">${active.length}</div><div class="stat-sub">${list.length - active.length} paused</div></div>
+    <div class="stat" style="--c:var(--s-qualified)" data-stat="produced"><div class="stat-label">${icon('check')}Produced in ${esc(month)}</div>
+      <div class="stat-value">${tot.d}<span class="cur">of ${tot.t}</span></div><div class="stat-sub"><b>${tot.t ? Math.round(tot.d / tot.t * 100) : 0}%</b> of this month's work</div></div>
+    <div class="stat" style="--c:var(--danger)" data-stat="behind"><div class="stat-label">${icon('bell')}Behind pace</div>
+      <div class="stat-value">${behind}</div><div class="stat-sub">${Math.round(monthElapsed() * 100)}% of ${esc(month)} has passed</div></div>
+  </div>
+  ${list.length ? `<div class="table-wrap"><table data-testid="retainers-table">
+    <thead><tr><th>Client</th><th>Status</th><th class="num">Fee / month</th><th>Since</th><th>Bills on</th><th>${esc(month)} production</th><th></th></tr></thead>
+    <tbody>${list.map(c => { const co = companyOf(c); const r = c.retainer; return `<tr data-action="open-contact" data-id="${c.id}" tabindex="0">
+      <td><div class="who">${avatar(c)}<div><div class="who-name">${esc(c.name)}</div><div class="who-sub">${esc(co?.name || '')}</div></div></div></td>
+      <td><span class="pill" style="--c:${isActiveRetainer(c) ? 'var(--ok)' : 'var(--t-contact)'}">${isActiveRetainer(c) ? 'Active' : 'Paused'}</span></td>
+      <td class="num">${money(r.fee)}</td>
+      <td class="muted">${esc(fmtDate(r.startDate))}</td>
+      <td class="muted">${r.billingDay ? 'Day ' + esc(r.billingDay) : '—'}</td>
+      <td>${progressCell(c)}</td>
+      <td>${paceBadge(c)}</td></tr>`; }).join('')}</tbody></table></div>`
+  : `<div class="panel"><div class="empty"><strong>No retainers yet</strong>Open a client and choose <b>Set up retainer</b> to record their monthly fee and what you produce for them.</div></div>`}`;
+}
+function retainerOverview() {
+  const active = db.contacts.filter(isActiveRetainer).sort((a, b) => production(a).pct - production(b).pct);
+  if (!active.length) return '';
+  return `<div class="panel" data-testid="retainer-panel">
+    <div class="panel-head">${icon('repeat')}<h2>Retainers · ${money(mrr())}<span class="muted" style="font-weight:400"> / month</span></h2>
+      <span class="right"><a class="btn sm ghost" href="#retainers">All retainers ${icon('arrow')}</a></span></div>
+    <div class="panel-body">${active.slice(0, 5).map(c => `<div class="ret-row" data-action="open-contact" data-id="${c.id}" role="button" tabindex="0">
+      ${avatar(c)}<div class="fu-main"><div class="fu-name">${esc(c.name)}</div>${progressCell(c)}</div>${paceBadge(c)}</div>`).join('')}</div>
+  </div>`;
+}
+
+/* ---------- Retainer section in the contact panel ---------- */
+function retainerSection(c) {
+  const r = c.retainer;
+  if (!r) return `<div class="section" data-testid="retainer-section"><div class="section-head"><h3>Monthly retainer</h3></div>
+    <div class="retainer-empty"><span class="muted">Not on a monthly retainer.</span>
+      <button class="btn sm" data-action="edit-retainer" data-id="${c.id}">${icon('repeat')}Set up retainer</button></div></div>`;
+  const key = monthKey(); const ds = c.deliverables || [];
+  const p = production(c, key); const prev = production(c, monthKey(-1));
+  const on = r.status !== 'paused';
+  return `<div class="section" data-testid="retainer-section">
+    <div class="section-head"><h3>Monthly retainer</h3><span class="right"><button class="btn sm ghost" data-action="edit-retainer" data-id="${c.id}">${icon('edit')}Edit</button></span></div>
+    <div class="retainer-card">
+      <div><div class="ret-fee" data-testid="retainer-fee">${money(r.fee)}<span class="cur">MXN / month</span></div>
+        <div class="muted">Since ${esc(fmtDate(r.startDate))}${r.billingDay ? ` · bills on day ${esc(r.billingDay)}` : ''}</div></div>
+      <span class="pill" style="--c:${on ? 'var(--ok)' : 'var(--t-contact)'}">${on ? 'Active' : 'Paused'}</span>
+    </div>
+    ${r.scope ? `<p class="ret-scope">${esc(r.scope)}</p>` : ''}
+    <div class="section-head" style="margin-top:16px"><h3>What we produce · ${esc(monthName(key))}</h3><span class="right mono muted" data-testid="production-total">${p.done}/${p.target}</span></div>
+    ${ds.length ? `<div class="panel">${ds.map(d => deliverableRow(c, d, key)).join('')}</div>` : '<div class="muted">Nothing listed yet. Add what you deliver every month.</div>'}
+    <div class="ret-foot"><button class="btn sm" data-action="new-deliverable" data-id="${c.id}">${icon('plus')}Add deliverable</button>
+      ${prev.target && (r.startDate || '') < monthKey() + '-01' ? `<span class="muted">${esc(monthName(monthKey(-1)))}: ${prev.done} of ${prev.target} delivered</span>` : ''}</div>
+  </div>`;
+}
+function deliverableRow(c, d, key) {
+  const n = (d.done || {})[key] || 0;
+  const pct = d.perMonth ? Math.min(100, n / d.perMonth * 100) : 0;
+  return `<div class="deliv ${n >= d.perMonth ? 'complete' : ''}" data-testid="deliverable">
+    <div class="deliv-main"><div class="deliv-name">${esc(d.name)}</div>${d.notes ? `<div class="task-sub">${esc(d.notes)}</div>` : ''}
+      <span class="prog-bar"><i style="width:${pct.toFixed(0)}%"></i></span></div>
+    <div class="deliv-count mono"><b>${n}</b>/${d.perMonth}</div>
+    <div class="stepper">
+      <button class="icon-btn" data-action="deliv-step" data-id="${c.id}" data-d="${d.id}" data-step="-1" aria-label="One less ${esc(d.name)}" ${n <= 0 ? 'disabled' : ''}>−</button>
+      <button class="icon-btn plus" data-action="deliv-step" data-id="${c.id}" data-d="${d.id}" data-step="1" aria-label="Mark one more ${esc(d.name)} as produced">+</button>
+    </div>
+    <button class="icon-btn" data-action="edit-deliverable" data-id="${c.id}" data-d="${d.id}" aria-label="Edit ${esc(d.name)}">${icon('edit')}</button>
+  </div>`;
+}
+function editRetainer(id) {
+  const c = byId('contacts', id); if (!c) return;
+  const r = c.retainer;
+  openForm({
+    title: r ? `Retainer · ${c.name}` : `Set up retainer · ${c.name}`, submitLabel: r ? 'Save' : 'Start retainer',
+    values: r || { status: 'active', startDate: today(), billingDay: new Date().getDate() },
+    fields: [
+      { name: 'fee', label: 'Monthly fee (MXN)', type: 'number', required: true, placeholder: '25000' },
+      { name: 'status', label: 'Status', type: 'select', options: [['active', 'Active'], ['paused', 'Paused']] },
+      { name: 'startDate', label: 'Start date', type: 'date' },
+      { name: 'billingDay', label: 'Billing day of the month', type: 'number', placeholder: '1' },
+      { name: 'scope', label: 'Scope of the agreement', type: 'textarea', span: 1, placeholder: 'e.g. Social media management and a monthly SEO report' },
+    ],
+    onSubmit: (v) => {
+      const day = Math.round(v.billingDay);
+      v.billingDay = day >= 1 && day <= 31 ? day : '';
+      const isNew = !c.retainer;
+      c.retainer = { ...v };
+      if (isNew) {
+        if (c.type !== 'client') c.type = 'client';
+        c.deliverables = c.deliverables || [];
+        logActivity(c.id, 'note', `Started a monthly retainer at ${money(v.fee)} per month`);
+      }
+      commit(isNew ? 'Retainer set up — now add what you produce' : 'Retainer saved');
+    },
+    onDelete: r ? async () => {
+      if (!await ask(`End ${c.name}'s retainer? The list of deliverables and its history are removed too.`, 'End retainer')) return;
+      delete c.retainer; delete c.deliverables;
+      logActivity(c.id, 'note', 'Monthly retainer ended');
+      commit('Retainer ended');
+    } : null,
+  });
+}
+function editDeliverable(cid, did) {
+  const c = byId('contacts', cid); if (!c) return;
+  const d = did ? (c.deliverables || []).find(x => x.id === did) : null;
+  openForm({
+    title: d ? 'Edit deliverable' : `Add deliverable · ${c.name}`, submitLabel: d ? 'Save' : 'Add',
+    values: d || { perMonth: 4 },
+    fields: [
+      { name: 'name', label: 'What we produce', required: true, list: DELIV_SUGGEST, span: 1, placeholder: 'e.g. Instagram posts' },
+      { name: 'perMonth', label: 'How many per month', type: 'number', required: true },
+      { name: 'notes', label: 'Details (optional)', placeholder: 'e.g. 3 per week, brand templates' },
+    ],
+    onSubmit: (v) => {
+      const n = Math.max(1, Math.round(v.perMonth));
+      if (d) Object.assign(d, { name: v.name, perMonth: n, notes: v.notes });
+      else (c.deliverables = c.deliverables || []).push({ id: uid(), name: v.name, perMonth: n, notes: v.notes, done: {} });
+      commit(d ? 'Deliverable saved' : 'Deliverable added');
+    },
+    onDelete: d ? async () => {
+      if (!await ask(`Remove “${d.name}” from ${c.name}'s retainer?`, 'Remove')) return;
+      c.deliverables = c.deliverables.filter(x => x.id !== d.id);
+      commit('Deliverable removed');
+    } : null,
+  });
+}
+
 /* ============================== Drawer ============================== */
 function openDrawer(kind, id) { ui.drawer = { kind, id }; renderDrawer(); setTimeout(() => $('#drawer .close')?.focus(), 30); }
 function closeDrawer() { ui.drawer = null; renderDrawer(); }
@@ -833,6 +1014,7 @@ function contactDrawer(c) {
       <div class="fact"><dt>Open pipeline</dt><dd class="mono">${money(sum(deals.filter(d => d.stage !== 'won'), d => d.value))}</dd></div>
       ${c.notes ? `<div class="fact" style="grid-column:1/-1"><dt>Notes</dt><dd style="white-space:pre-wrap">${esc(c.notes)}</dd></div>` : ''}
     </dl></div>
+    ${retainerSection(c)}
     <div class="section"><div class="section-head"><h3>Deals · ${deals.length}</h3></div>
       ${deals.length ? deals.map(d => miniDeal(d)).join('') : '<div class="muted">No deals yet.</div>'}</div>
     <div class="section"><div class="section-head"><h3>Tasks · ${tasks.filter(t => !t.done).length} open</h3></div>
@@ -1106,6 +1288,18 @@ const actions = {
   'new-contact': (el) => editContact(null, { type: el.dataset.type, company: el.dataset.company }),
   'new-company': () => editCompany(null),
   'new-deal': (el) => editDeal(null, { stage: el.dataset.stage, contact: el.dataset.contact || (ui.drawer?.kind === 'contact' ? ui.drawer.id : '') }),
+  'edit-retainer': (el) => editRetainer(el.dataset.id),
+  'new-deliverable': (el) => editDeliverable(el.dataset.id),
+  'edit-deliverable': (el) => editDeliverable(el.dataset.id, el.dataset.d),
+  'deliv-step': (el) => {
+    const c = byId('contacts', el.dataset.id);
+    const d = c?.deliverables?.find(x => x.id === el.dataset.d); if (!d) return;
+    const k = monthKey();
+    d.done = { ...(d.done || {}) };
+    d.done[k] = Math.max(0, (d.done[k] || 0) + Number(el.dataset.step));
+    if (!d.done[k]) delete d.done[k];
+    commit();
+  },
   'new-deal-company': (el) => { const p = contactsOfCompany(el.dataset.company)[0]; if (!p) { toast('Add a person to this company first'); return; } editDeal(null, { contact: p.id }); },
   'new-task': (el) => editTask(null, { contact: el.dataset.contact }),
   'edit-contact': (el) => editContact(el.dataset.id),
@@ -1183,7 +1377,7 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('keydown', e => {
   const el = e.target;
-  if (e.key === 'Enter' && el.matches('tr[data-action], .mini-deal[data-action], .task-row[data-action]')) { actions[el.dataset.action]?.(el); return; }
+  if (e.key === 'Enter' && el.matches('tr[data-action], .mini-deal[data-action], .task-row[data-action], .ret-row[data-action]')) { actions[el.dataset.action]?.(el); return; }
   if (e.key === '/' && !el.closest('input,textarea,select,dialog')) { e.preventDefault(); $('#global-search').focus(); return; }
   if (e.key === 'Escape' && ui.drawer && !$('#modal').open && el !== $('#global-search')) closeDrawer();
   if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && el.id === 'composer-text') $('[data-action="log-activity"]')?.click();
