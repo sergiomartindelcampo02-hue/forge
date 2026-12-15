@@ -1,4 +1,4 @@
-/* Libro CRM — a local, single-user CRM. All data lives in localStorage. */
+/* Silverback CRM — a local, single-user CRM. All data lives in localStorage. */
 (() => {
 'use strict';
 
@@ -31,7 +31,7 @@ const ACTS = {
 };
 const TASK_KINDS = { call: 'Call', email: 'Email', meeting: 'Meeting', todo: 'To-do' };
 
-const AVATAR_COLORS = ['#2c6a86', '#2f6e46', '#a2431f', '#b27b16', '#5b4a8a', '#1f6f6a', '#8a3b5e', '#4d5a2a'];
+const AVATAR_COLORS = ['#8a6a12', '#2f6b4c', '#7a4526', '#3f5873', '#5e4a75', '#2b6464', '#763a4f', '#56632a'];
 
 /* ============================== Icons ============================== */
 const ICONS = {
@@ -273,7 +273,7 @@ function render() {
   const [eb, t] = titles[ui.view];
   $('#page-eyebrow').textContent = ui.view === 'overview' ? new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) : eb;
   $('#page-title').textContent = t;
-  document.title = `${t} · Libro CRM`;
+  document.title = `${t} · Silverback CRM`;
 
   const navKey = ui.view === 'people' ? `people/${ui.peopleType}` : ui.view;
   $$('#nav a').forEach(a => a.classList.toggle('active', a.dataset.view === navKey));
@@ -1003,7 +1003,7 @@ const actions = {
   'clear-filters': (el) => { const s = el.dataset.scope; Object.keys(ui[s]).forEach(k => { if (k !== 'sort' && k !== 'status') ui[s][k] = ''; }); render(); },
   'export': () => {
     const blob = new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' });
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `libro-crm-backup-${today()}.json`; a.click();
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `silverback-crm-backup-${today()}.json`; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000); toast('Backup downloaded');
   },
   'import': () => $('#import-file').click(),
@@ -1042,7 +1042,7 @@ $('#import-file').addEventListener('change', async e => {
   const file = e.target.files[0]; e.target.value = ''; if (!file) return;
   try {
     const data = JSON.parse(await file.text());
-    if (!data || !Array.isArray(data.contacts) || !Array.isArray(data.deals)) throw new Error('Not a Libro backup');
+    if (!data || !Array.isArray(data.contacts) || !Array.isArray(data.deals)) throw new Error('Not a Silverback CRM backup');
     if (!confirm(`Import ${data.contacts.length} contacts and ${data.deals.length} deals? This replaces current data.`)) return;
     db = { ...emptyDb(), ...data }; ui.drawer = null; commit('Backup imported');
   } catch (err) { alert('Could not import: ' + err.message); }
@@ -1055,5 +1055,5 @@ hydrateIcons();
 route();
 
 // Expose a tiny handle for debugging / automated tests.
-window.LibroCRM = { get db() { return db; }, today, money };
+window.SilverbackCRM = window.LibroCRM = { get db() { return db; }, today, money };
 })();

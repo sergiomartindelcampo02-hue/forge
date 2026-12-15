@@ -39,6 +39,15 @@ const parseMoney = (s) => Number(String(s).replace(/[^\d.-]/g, ''));
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/1-overview.png`, fullPage: true });
   });
 
+  await step('Silverback branding: logo loads, gold accent, favicon', async () => {
+    const ok = await page.evaluate(() => { const i = document.querySelector('.brand-mark'); return i.complete && i.naturalWidth > 0; });
+    assert.ok(ok, 'logo image loaded');
+    assert.strictEqual(await page.locator('.brand-name').textContent(), 'Silverback');
+    const accent = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim());
+    assert.strictEqual(accent.toLowerCase(), '#f6ba1b');
+    assert.ok(await page.locator('link[rel="icon"]').count() === 1);
+  });
+
   await step('Top cards match the data (leads, open deals, pipeline, won) in MXN', async () => {
     const d = await db();
     const leads = d.contacts.filter(c => c.type === 'lead').length;

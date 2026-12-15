@@ -1,6 +1,10 @@
-# Libro — local CRM
+# Silverback CRM
 
-A single-user CRM that runs entirely in your browser. No server, no account, no build step.
+![Silverback](assets/emblem.png)
+
+The Silverback CRM, styled in the brand colours: black `#050505` and gold `#F6BA1B`.
+
+A local, single-user CRM that runs entirely in your browser. No server, no account, no build step.
 All data is saved on your computer (browser `localStorage`). Amounts are in **MXN**.
 
 ## Run it
@@ -20,6 +24,11 @@ The first launch loads demo data so you can try things out. When you're ready fo
 file you can bring back with **Import backup**, on this or another computer.
 
 > Data lives in the browser you use. Clearing that browser's site data deletes it, so keep backups.
+
+## Brand assets
+
+`assets/` holds the logo (`silverback-logo.jpg`), the circular emblem used in the sidebar (`emblem.png`)
+and the browser-tab icon (`favicon.png`). Brand colours are set at the top of `styles.css`.
 
 ## What's inside
 
