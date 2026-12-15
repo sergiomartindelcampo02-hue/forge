@@ -376,6 +376,15 @@ const parseMoney = (s) => Number(String(s).replace(/[^\d.-]/g, ''));
     await page.fill('#q-discount', '1000');
     await page.waitForFunction(() => document.querySelector('[data-testid="quote-total"]').textContent === '$27,840.00');
     assert.ok((await page.locator('#q-preview').textContent()).includes('Campaña de verano'));
+    // English version: lines from the price list are translated, the edited one is kept; the client remembers it
+    await page.click('[data-action="quote-lang"][data-lang="en"]');
+    await page.waitForFunction(() => document.querySelector('#q-preview .qdoc-kind').textContent.startsWith('QUOTE'));
+    const pv = await page.locator('#q-preview').textContent();
+    assert.ok(pv.includes('Video for ads') && pv.includes('Meta Ads management') && pv.includes('Prepared for') && pv.includes('per month'), 'English document');
+    assert.ok(pv.includes('Subject to the Silverback Media Agency Terms and Conditions'));
+    assert.strictEqual((await db()).contacts.find(c => c.name === 'Valeria Torres').quoteLang, 'en');
+    await page.click('[data-action="quote-lang"][data-lang="es"]');
+    await page.waitForFunction(() => document.querySelector('#q-preview').textContent.includes('Video para anuncios'));
     // custom line
     await page.click('[data-action="quote-line-add"]');
     await page.waitForFunction(() => document.querySelectorAll('[data-testid="quote-line"]').length === 3);
@@ -387,6 +396,19 @@ const parseMoney = (s) => Number(String(s).replace(/[^\d.-]/g, ''));
     const q1 = (await db()).quotes.find(q => q.id === q0.id);
     assert.strictEqual(q1.items.length, 3); assert.strictEqual(q1.items[2].name, 'Drone'); assert.strictEqual(q1.discount, 1000); assert.strictEqual(q1.iva, true);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/10-quote-editor.png`, fullPage: true });
+    // add a new client without leaving the quote
+    const qid = q0.id;
+    await page.click('[data-action="quote-new-client"]');
+    await page.fill('#f-name', 'Jessica Miller');
+    await page.selectOption('#f-quoteLang', 'en');
+    await page.click('#modal-form button[type="submit"]');
+    await page.waitForFunction(() => document.querySelector('#q-preview .qdoc-kind').textContent.startsWith('QUOTE') && document.querySelector('#q-preview').textContent.includes('Jessica Miller'));
+    const dj = await db(); const jm = dj.contacts.find(c => c.name === 'Jessica Miller');
+    assert.strictEqual(dj.quotes.find(q => q.id === qid).contactId, jm.id); assert.strictEqual(jm.type, 'client');
+    assert.ok(await page.locator('[data-testid="quote-editor"]').count(), 'still on the quote');
+    await page.selectOption('#q-contactId', d0.contacts.find(c => c.name === 'Valeria Torres').id);
+    await page.click('[data-action="quote-lang"][data-lang="es"]');
+    await page.waitForFunction(() => document.querySelector('#q-preview').textContent.includes('Valeria Torres') && document.querySelector('#q-preview .qdoc-kind').textContent.startsWith('COTIZ'));
     // PDF
     const [download] = await Promise.all([page.waitForEvent('download'), page.click('[data-action="quote-pdf"]')]);
     assert.ok(download.suggestedFilename().startsWith(q0.number) && download.suggestedFilename().endsWith('.pdf'));
@@ -412,11 +434,11 @@ const parseMoney = (s) => Number(String(s).replace(/[^\d.-]/g, ''));
     await page.waitForSelector(`[data-testid="quotes-table"] tr:has-text("${q0.number}")`);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/11-quotes.png` });
     // machote: edit a price; business details
-    await page.click('[data-action="quotes-tab"][data-tab="machote"]');
-    await page.click('[data-testid="machote-table"] tr:has-text("Video comercial")');
+    await page.click('[data-action="quotes-tab"][data-tab="prices"]');
+    await page.click('[data-testid="price-table"] tr:has-text("Video comercial")');
     await page.fill('#f-price', '30000');
     await page.click('#modal-form button[type="submit"]');
-    await page.waitForSelector('[data-testid="machote-table"] tr:has-text("Video comercial"):has-text("$30,000")');
+    await page.waitForSelector('[data-testid="price-table"] tr:has-text("Video comercial"):has-text("$30,000")');
     await page.click('[data-action="quotes-tab"][data-tab="business"]');
     await page.click('[data-action="edit-business"]');
     await page.fill('#f-rfc', 'SIL240101AB1');

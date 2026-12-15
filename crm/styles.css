@@ -532,6 +532,14 @@ dialog::backdrop { background: rgba(0, 0, 0, .65); }
 .q-sum-total { border-top: 1px solid var(--line-2); padding-top: 6px; margin-top: 2px; font-size: 16px; color: var(--ink) !important; }
 .q-sum-total b { color: var(--accent); }
 .q-preview-wrap { position: sticky; top: 0; }
+.q-client { display: flex; gap: 8px; }
+.q-client select { flex: 1; min-width: 0; }
+.field-label { font-size: 12.5px; font-weight: 500; color: var(--ink-2); }
+.q-lang { align-self: flex-start; }
+.q-lang button { padding: 6px 16px; font-size: 13px; }
+.q-lang button.on { background: var(--accent); color: var(--accent-ink); }
+.lang-tag { display: inline-block; font: 600 9.5px var(--f-mono); letter-spacing: .06em; color: var(--muted); border: 1px solid var(--line-2); border-radius: 4px; padding: 1px 4px; vertical-align: 1px; }
+.es-line { margin-top: 2px; color: var(--faint); }
 .q-preview-label { font: 500 11px var(--f-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--faint); margin-bottom: 8px; }
 .q-help p { margin: 0 0 10px; color: var(--ink-2); }
 
@@ -565,6 +573,8 @@ dialog::backdrop { background: rgba(0, 0, 0, .65); }
 }
 @media (max-width: 860px) {
   .q-fields { grid-template-columns: minmax(0, 1fr); }
+  .q-client { flex-wrap: wrap; }
+  .q-client .btn { width: 100%; justify-content: center; }
   .qdoc-meta { grid-template-columns: 1fr; }
 }
 
