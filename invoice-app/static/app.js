@@ -48,15 +48,32 @@ const statusOf = (inv) => inv.status === "paid" ? "paid" : (inv.dueDate && inv.d
 const STATUS_LABEL = { paid: "Paid", pending: "Pending", overdue: "Overdue" };
 const totalOf = (inv) => computeTotals(inv).total;
 
-async function api(method, path, body) {
-  const res = await fetch("/api" + path, {
-    method, headers: body ? { "Content-Type": "application/json" } : {},
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
-  return data;
-}
+/* HOST: everything that depends on where the app runs. The default talks to
+   the local Python server; the online build (web/host.js) sets
+   window.INVOICE_HOST with the same shape before this script loads. */
+const HOST = window.INVOICE_HOST || {
+  async request(method, path, body) {
+    const res = await fetch("/api" + path, {
+      method, headers: body ? { "Content-Type": "application/json" } : {},
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+    return data;
+  },
+  logoUrl: (b) => `/api/logo?v=${b.logoVersion}`,
+  async downloadPdf(inv) {
+    const a = document.createElement("a");
+    a.href = `/api/invoices/${inv.id}/pdf`; a.download = `${inv.number}.pdf`;
+    document.body.append(a); a.click(); a.remove();
+  },
+  getRoute: () => location.hash,
+  setRoute: (h) => { location.hash = h; },        // fires hashchange -> onNavigate
+  replaceRoute: (h) => history.replaceState(null, "", h),
+  listen: (fn) => window.addEventListener("hashchange", fn),
+};
+const api = (method, path, body) => HOST.request(method, path, body);
+const go = (h) => HOST.setRoute(h);
 
 function toast(msg, err = false) {
   const t = document.createElement("div");
@@ -109,18 +126,28 @@ function refreshRail() {
 /* --------------------------------------------------------------- router */
 let dirty = false;
 let currentRoute = "";
-window.addEventListener("hashchange", () => {
-  if (dirty && !confirm("You have unsaved changes on this invoice. Leave anyway?")) {
-    history.replaceState(null, "", currentRoute);
-    return;
+HOST.listen(async () => {
+  if (dirty) {
+    const target = HOST.getRoute();
+    HOST.replaceRoute(currentRoute);
+    if (!(await confirmDialog("Leave without saving?", "You have unsaved changes on this invoice.", "Leave"))) return;
+    dirty = false;
+    HOST.replaceRoute(target);
   }
   dirty = false;
   route();
 });
+// In-app links ("#/clients" etc.) go through the host so routing works anywhere.
+document.addEventListener("click", (e) => {
+  const a = e.target.closest?.('a[href^="#/"]');
+  if (!a || e.defaultPrevented || e.metaKey || e.ctrlKey) return;
+  e.preventDefault();
+  if (a.getAttribute("href") !== HOST.getRoute()) go(a.getAttribute("href"));
+});
 window.addEventListener("beforeunload", (e) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
 
 function route() {
-  const h = location.hash || "#/invoices";
+  const h = HOST.getRoute() || "#/invoices";
   currentRoute = h;
   const [, page, id] = h.split("/");
   $$(".rail nav a").forEach((a) => a.classList.toggle("on", a.dataset.nav === page || (page === "invoice" && a.dataset.nav === "invoices")));
@@ -195,11 +222,15 @@ function drawList() {
         <td class="amount">${money(totalOf(i))}</td>
         <td><div class="actions">
           <a class="icon-btn" title="Edit" href="#/invoice/${i.id}">${ICON.edit}</a>
-          <a class="icon-btn" title="Download PDF" href="/api/invoices/${i.id}/pdf" download data-testid="pdf-${esc(i.number)}">${ICON.pdf}</a>
+          <button class="icon-btn" title="Download PDF" data-pdf="${i.id}" data-testid="pdf-${esc(i.number)}">${ICON.pdf}</button>
           <button class="icon-btn" title="Delete" data-del="${i.id}">${ICON.trash}</button>
         </div></td></tr>`;
     }).join("")}</tbody></table>`;
 
+  $$("[data-pdf]", list).forEach((b) => b.onclick = () => {
+    const inv = S.invoices.find((i) => i.id === b.dataset.pdf);
+    HOST.downloadPdf(inv).catch((e) => toast(e.message, true));
+  });
   $$("[data-status]", list).forEach((b) => b.onclick = (e) => { e.stopPropagation(); statusMenu(b); });
   $$("[data-del]", list).forEach((b) => b.onclick = async () => {
     const inv = S.invoices.find((i) => i.id === b.dataset.del);
@@ -374,16 +405,14 @@ async function renderEditor(id) {
   $("#dl").onclick = async () => {
     try {
       const inv = (dirty || !ed.id) ? await saveInvoice() : ed;
-      const a = document.createElement("a");
-      a.href = `/api/invoices/${inv.id}/pdf`; a.download = `${inv.number}.pdf`;
-      document.body.append(a); a.click(); a.remove();
+      await HOST.downloadPdf(inv);
     } catch (e) { toast(e.message, true); }
   };
   $("#del")?.addEventListener("click", async () => {
     if (!(await confirmDialog(`Delete ${ed.number}?`, "This removes the invoice permanently."))) return;
     await api("DELETE", `/invoices/${ed.id}`);
     S.invoices = S.invoices.filter((i) => i.id !== ed.id);
-    dirty = false; refreshRail(); toast("Invoice deleted"); location.hash = "#/invoices";
+    dirty = false; refreshRail(); toast("Invoice deleted"); go("#/invoices");
   });
 
   drawItems();
@@ -436,7 +465,7 @@ function paperHTML(inv, number, t) {
   const items = inv.items.filter((it) => it.description || num(it.rate));
   return `<div class="band"></div>
     <div class="p-head">
-      <div class="p-logo">${b.logoVersion ? `<img src="/api/logo?v=${b.logoVersion}" alt="">` : `<div class="p-bizname">${ph(b.name, "Your business")}</div>`}</div>
+      <div class="p-logo">${b.logoVersion ? `<img src="${esc(HOST.logoUrl(b))}" alt="">` : `<div class="p-bizname">${ph(b.name, "Your business")}</div>`}</div>
       <div class="p-title"><h2>Invoice</h2><div class="no" data-testid="preview-number">${esc(number)}</div>
         ${paid ? `<div class="paidmark">PAID${inv.paidDate ? " · " + fmtDate(inv.paidDate) : ""}</div>` : ""}</div>
     </div>
@@ -501,7 +530,7 @@ async function saveInvoice() {
   }
   dirty = false; refreshRail();
   const target = `#/invoice/${saved.id}`;
-  if (location.hash !== target) { currentRoute = target; history.replaceState(null, "", target); }
+  if (HOST.getRoute() !== target) { currentRoute = target; HOST.replaceRoute(target); }
   ed = JSON.parse(JSON.stringify(saved)); edNumber = saved.number;
   $("h1").innerHTML = `<span class="num" style="font-size:32px">${esc(saved.number)}</span>`;
   $("[data-testid=number]").value = saved.number;
@@ -540,7 +569,7 @@ function renderClients(selId) {
         ${sel ? `<small style="color:var(--muted)">Existing invoices keep the details they were issued with.</small>` : ""}
       </aside>
     </div>`;
-  $$(".client-card").forEach((el) => el.onclick = () => { location.hash = `#/clients/${el.dataset.id}`; });
+  $$(".client-card").forEach((el) => el.onclick = () => go(`#/clients/${el.dataset.id}`));
   $("#c-save").onclick = async () => {
     const body = { name: $("#c-name").value, contact: $("#c-contact").value, email: $("#c-email").value, taxId: $("#c-tax").value, address: $("#c-addr").value };
     try {
@@ -552,7 +581,7 @@ function renderClients(selId) {
     if (!(await confirmDialog(`Delete ${sel.name}?`, "Past invoices keep their copy of this client's details."))) return;
     await api("DELETE", `/clients/${sel.id}`);
     S.clients = S.clients.filter((c) => c !== sel);
-    toast("Client deleted"); location.hash = "#/clients";
+    toast("Client deleted"); go("#/clients");
   });
 }
 
@@ -590,7 +619,7 @@ function renderBusiness() {
         <section class="card stack">
           <h2>Logo</h2>
           <label class="logo-drop" id="drop">
-            ${b.logoVersion ? `<div><img src="/api/logo?v=${b.logoVersion}" alt="Logo" data-testid="logo-img"><p>Click or drop to replace</p></div>`
+            ${b.logoVersion ? `<div><img src="${esc(HOST.logoUrl(b))}" alt="Logo" data-testid="logo-img"><p>Click or drop to replace</p></div>`
               : `<div><strong style="font:400 20px var(--serif)">Drop your logo</strong><p>PNG, JPG or WebP · transparent PNG looks best</p></div>`}
             <input type="file" id="logo" accept="image/png,image/jpeg,image/webp" hidden data-testid="logo-input">
           </label>
@@ -649,6 +678,6 @@ function renderBusiness() {
     return;
   }
   applyBrand(); refreshRail();
-  if (!location.hash) history.replaceState(null, "", S.business.name ? "#/invoices" : "#/business");
+  if (!HOST.getRoute()) HOST.replaceRoute(S.business.name ? "#/invoices" : "#/business");
   route();
 })();

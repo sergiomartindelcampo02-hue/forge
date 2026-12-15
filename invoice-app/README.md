@@ -30,6 +30,10 @@ python3 server.py --open
 
 Options: `--port 9000`, `--data /path/to/folder` (default: `invoice-app/data/`).
 
+## Online version
+
+There's also an online copy of the app that runs as a page on claude.ai. It's the same interface with the Python server replaced by `web/host.js`. Each signed-in person's invoices are saved privately in the page's database, and PDFs are drawn in the browser with jsPDF to the same design. Build it with `python3 web/build.py` (output in `web/dist/`) and test it with `node tests/web-e2e.cjs`.
+
 ## How it works
 
 | Thing | Where |

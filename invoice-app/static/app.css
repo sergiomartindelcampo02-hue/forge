@@ -280,3 +280,7 @@ dialog p{color:var(--muted);margin:0 0 20px}
 }
 
 #list{overflow-x:auto}
+
+/* online build only: storage notice and Share button in the sidebar */
+.host-note{background:var(--gold-soft);border:1px solid #f0d77a;color:#5c4500;border-radius:10px;padding:10px 14px;margin:0 0 18px;font-size:13.5px}
+.rail-share{align-self:flex-start;--claude-color:#0b0b0b;--claude-background:#fcc005;--claude-radius:8px;--claude-font-family:"Archivo",system-ui,sans-serif}
