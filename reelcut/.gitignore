@@ -1,0 +1,9 @@
+node_modules
+dist
+data
+.whisper
+tmp
+*.log
+tests/results
+tests/footage
+__pycache__
