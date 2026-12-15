@@ -268,9 +268,10 @@
   }
 
   function deletePage(page, label) {
-    if (!confirm(`Delete "${page.title || 'Untitled'}"? This ${label} will be removed for good.`)) return;
-    state.pages = state.pages.filter((p) => p.id !== page.id);
-    nav({ itemId: null });
+    askConfirm(`Delete "${page.title || 'Untitled'}"? This ${label} will be removed for good.`, `Delete ${label}`, () => {
+      state.pages = state.pages.filter((p) => p.id !== page.id);
+      nav({ itemId: null });
+    });
   }
 
   /* ---------- the block editor ---------- */
@@ -730,9 +731,10 @@
       ['table', 'board'].map((v) => h('button', { 'aria-pressed': String(db.view === v), onclick: () => { db.view = v; save(); renderMain(); } }, v === 'table' ? 'Table' : 'Board')));
     const del = h('button', {
       class: 'btn quiet', onclick: () => {
-        if (!confirm(`Delete "${db.name || 'Untitled database'}" and its ${db.rows.length} row${db.rows.length === 1 ? '' : 's'}?`)) return;
-        state.databases = state.databases.filter((d) => d.id !== db.id);
-        nav({ itemId: null });
+        askConfirm(`Delete "${db.name || 'Untitled database'}" and its ${db.rows.length} row${db.rows.length === 1 ? '' : 's'}?`, 'Delete database', () => {
+          state.databases = state.databases.filter((d) => d.id !== db.id);
+          nav({ itemId: null });
+        });
       },
     }, 'Delete database');
 
@@ -777,10 +779,11 @@
           col.type !== 'title' ? h('button', {
             class: 'icon-btn hover-reveal', 'aria-label': `Delete column ${col.name}`, title: 'Delete column',
             onclick: () => {
-              if (!confirm(`Delete the "${col.name}" column and its values?`)) return;
-              db.columns = db.columns.filter((c) => c.id !== col.id);
-              db.rows.forEach((r) => delete r.cells[col.id]);
-              save(); renderMain();
+              askConfirm(`Delete the "${col.name}" column and its values?`, 'Delete column', () => {
+                db.columns = db.columns.filter((c) => c.id !== col.id);
+                db.rows.forEach((r) => delete r.cells[col.id]);
+                save(); renderMain();
+              });
             },
           }, '×') : null))),
       h('th', { class: 'add-col' }, addCol));
@@ -858,6 +861,26 @@
       return lane;
     });
     return h('div', { class: 'board' }, lanes);
+  }
+
+  /* ============================================================
+     Confirmation dialog (in-page, so it also works where popups are blocked)
+     ============================================================ */
+  function askConfirm(message, actionLabel, onYes) {
+    const returnFocus = document.activeElement;
+    const close = () => { overlay.remove(); if (returnFocus && returnFocus.isConnected) returnFocus.focus(); };
+    const cancel = h('button', { class: 'btn ghost', onclick: close }, 'Cancel');
+    const yes = h('button', { class: 'btn danger', onclick: () => { overlay.remove(); onYes(); } }, actionLabel);
+    const overlay = h('div', { class: 'overlay', onmousedown: (e) => { if (e.target === overlay) close(); } },
+      h('div', { class: 'dialog', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'confirm-msg' },
+        h('p', { id: 'confirm-msg' }, message),
+        h('div', { class: 'dialog-actions' }, cancel, yes)));
+    overlay.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); close(); }
+      if (e.key === 'Tab') { e.preventDefault(); (document.activeElement === yes ? cancel : yes).focus(); }
+    });
+    $layer.append(overlay);
+    cancel.focus();
   }
 
   /* ============================================================

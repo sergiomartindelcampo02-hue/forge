@@ -195,6 +195,15 @@ function localToday() {
   check('Note blocks survive reload', ['h1', 'ul', 'ol', 'todo', 'h2'].every((t) => types.includes(t)) && await page.locator('.block.b-todo.checked').count() === 1, types.join(','));
   check('New space survives reload', (await page.locator('[aria-labelledby="spaces-label"] .side-btn').allTextContents()).includes('Side projects'));
 
+  // ---- Delete with in-page confirmation ----
+  await page.click('.tab:has-text("Documents")');
+  await page.click('.page-meta button:has-text("Delete document")');
+  await page.click('.dialog button:has-text("Cancel")');
+  check('Cancelling delete keeps the document', await page.locator('.page-link').count() === 1);
+  await page.click('.page-meta button:has-text("Delete document")');
+  await page.click('.dialog button:has-text("Delete document")');
+  check('Confirming delete removes the document', await page.locator('.page-link').count() === 0 && await page.locator('.empty').count() === 1);
+
   // ---- Mobile layout ----
   await page.setViewportSize({ width: 390, height: 800 });
   await page.click('.menu-btn');

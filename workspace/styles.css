@@ -180,6 +180,13 @@ select[data-status],.pill{font-weight:600}
 .lane-add{width:100%;border:0;background:none;text-align:left;padding:8px 6px;border-radius:7px;color:var(--muted)}
 .lane-add:hover{background:#E4E9E5;color:var(--ink)}
 
+/* ---------- confirm dialog ---------- */
+.dialog{width:min(420px,100%);background:#fff;border-radius:14px;padding:22px 22px 18px;box-shadow:0 30px 70px -30px rgba(0,0,0,.55)}
+.dialog p{margin:0 0 20px;font-size:16px}
+.dialog-actions{display:flex;justify-content:flex-end;gap:8px}
+.btn.danger{background:var(--danger);border-color:var(--danger)}
+.btn.danger:hover{background:#951F18}
+
 /* ---------- search ---------- */
 .overlay{position:fixed;inset:0;z-index:100;background:rgba(18,30,26,.42);display:flex;justify-content:center;align-items:flex-start;padding:12vh 16px 16px}
 .search{width:min(640px,100%);background:#fff;border-radius:14px;overflow:hidden;box-shadow:0 30px 70px -30px rgba(0,0,0,.55)}
