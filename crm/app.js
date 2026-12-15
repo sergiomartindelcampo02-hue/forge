@@ -54,6 +54,8 @@ const ICONS = {
   edit: '<path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-3-3L5 17z"/><path d="m14.5 7.5 3 3"/>',
   trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
   x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
+  file: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>',
   arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
   download: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
   upload: '<path d="M12 20V9M7 14l5-5 5 5M5 4h14"/>',
@@ -112,8 +114,8 @@ const typePill = (t) => `<span class="pill" style="--c:${TYPES[t]?.color}">${esc
 const stagePill = (s) => `<span class="pill" style="--c:${STAGE[s]?.color}">${esc(STAGE[s]?.name || s)}</span>`;
 
 /* ============================== Data ============================== */
-const COLLS = ['companies', 'contacts', 'deals', 'activities', 'tasks'];
-function emptyDb() { return { version: 1, companies: [], contacts: [], deals: [], activities: [], tasks: [] }; }
+const COLLS = ['companies', 'contacts', 'deals', 'activities', 'tasks', 'services', 'quotes', 'settings'];
+function emptyDb() { return { version: 1, companies: [], contacts: [], deals: [], activities: [], tasks: [], services: [], quotes: [], settings: [] }; }
 let db = emptyDb();
 let mode = 'local';   // 'local' = this browser only, 'cloud' = saved online with the page
 let ready = false;    // true once saved data has been read
@@ -461,6 +463,20 @@ function seed() {
   const sched = (c, name, dueDay) => { const x = c.deliverables.find(d => d.name === name); x.schedule = 'deadline'; x.dueDay = dueDay; };
   sched(valeria, 'SEO report', 5);
   sched(mariana, 'Meta Ads campaigns', 3);
+  d.services = standardServices();
+  d.settings = [{ id: 'business', name: 'Silverback', legalName: '', rfc: '', email: '', phone: '', address: '', website: '', bank: '', terms: DEFAULT_TERMS, validDays: 15 }];
+  const svc = (name) => d.services.find(s => s.name === name);
+  let qn = 0;
+  const quote = (contact, title, status, dateOff, iva, lines, discount = 0) => {
+    const q = { id: uid(), number: `COT-${now.getFullYear()}-${String(++qn).padStart(3, '0')}`, contactId: contact.id, title, date: D(dateOff), validDays: 15,
+      status, iva, discount, notes: '', createdAt: D(dateOff),
+      items: lines.map(([name, qty, price]) => { const s = svc(name); return { id: uid(), serviceId: s.id, name: s.name, description: s.description, qty, unit: s.unit, price: price ?? s.price }; }) };
+    d.quotes.push(q); return q;
+  };
+  quote(fernanda, 'Videos para temporada de bodas', 'accepted', -40, true, [['Video comercial', 1], ['Reel / video corto', 6], ['Sesión de fotos', 1]], 3000);
+  quote(sofia, 'Lanzamiento de línea textil en redes', 'sent', -6, true, [['Video para anuncios', 4], ['Administración de Meta Ads', 3], ['Carrusel', 8]]);
+  quote(jorge, 'Marca personal del director creativo', 'sent', -3, false, [['Estrategia de marca personal', 1], ['Video talking head', 8], ['Gestión de marca personal', 3]]);
+  quote(diego, 'Fotos de menú y campaña local', 'draft', -1, true, [['Sesión de fotos', 1], ['Posts para redes sociales', 12], ['Administración de Google Ads', 2]]);
   ret(tomas, 18000, -90, 10, 'Monthly carousels for LinkedIn and Instagram.', [['Carousels', 6, 0, 6]], 'paused');
   return d;
 }
@@ -472,6 +488,8 @@ const ui = {
   people: { q: '', company: '', source: '', sort: 'recent' },
   companies: { q: '', industry: '' },
   tasks: { q: '', status: 'open' },
+  quotes: { q: '', status: 'all', tab: 'list' },
+  quoteId: null,             // cotización open in the editor
   drawer: null,               // { kind: 'contact'|'company', id }
   composerType: 'call',
 };
@@ -488,7 +506,7 @@ function route() {
   const h = location.hash.replace(/^#/, '') || 'overview';
   const people = { people: 'all', leads: 'lead', clients: 'client', contacts: 'contact' };
   if (people[h]) { ui.view = 'people'; ui.peopleType = people[h]; }
-  else ui.view = ['overview', 'pipeline', 'retainers', 'companies', 'tasks'].includes(h) ? h : 'overview';
+  else ui.view = ['overview', 'pipeline', 'retainers', 'companies', 'tasks', 'quotes'].includes(h) ? h : 'overview';
   render();
   $('#view').scrollTop = 0;
 }
@@ -502,6 +520,7 @@ function render() {
     retainers: ['Recurring work', 'Monthly retainers'],
     companies: ['Accounts', 'Companies'],
     tasks: ['Work', 'Tasks & follow-ups'],
+    quotes: ['Sales', ui.quoteId && byId('quotes', ui.quoteId) ? 'Cotización' : 'Cotizaciones'],
   };
   const [eb, t] = titles[ui.view];
   $('#page-eyebrow').textContent = ui.view === 'overview' ? new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) : eb;
@@ -518,14 +537,21 @@ function render() {
   nr.textContent = late || db.contacts.filter(isActiveRetainer).length;
   nr.classList.toggle('hot', late > 0);
   nr.title = late ? `${late} deliverable${late === 1 ? '' : 's'} overdue` : 'Active retainers';
+  const qs = db.quotes.filter(q => q.status === 'sent').length;
+  $('#nc-quotes').textContent = qs || '';
+  $('#nc-quotes').title = qs ? `${qs} sent, waiting for an answer` : '';
   const due = dueTasks().length;
   $('#nc-tasks').textContent = due || '';
   $('#nc-tasks').title = due ? `${due} due today or overdue` : '';
 
   const act = document.activeElement;
   const fkey = act?.dataset?.filter, fpos = fkey && act.tagName === 'INPUT' ? act.selectionStart : null;
+  // keep the caret in an editor field when the page re-renders (e.g. a change arrives from another device)
+  const keepId = !fkey && act?.id && $('#view').contains(act) ? act.id : null;
+  let kpos = null; try { if (keepId && act.selectionStart != null) kpos = [act.selectionStart, act.selectionEnd]; } catch (e) { kpos = null; }
   const v = $('#view');
-  v.innerHTML = ({ overview: viewOverview, pipeline: viewPipeline, people: viewPeople, retainers: viewRetainers, companies: viewCompanies, tasks: viewTasks })[ui.view]();
+  v.innerHTML = ({ overview: viewOverview, pipeline: viewPipeline, people: viewPeople, retainers: viewRetainers, companies: viewCompanies, tasks: viewTasks, quotes: viewQuotes })[ui.view]();
+  if (keepId) { const n = document.getElementById(keepId); if (n && n !== document.activeElement) { n.focus(); try { if (kpos) n.setSelectionRange(kpos[0], kpos[1]); } catch (e) { /* not a text field */ } } }
   if (ui.view === 'pipeline') bindBoard();
   renderDrawer();
   if (fkey) { const n = $(`[data-filter="${fkey}"]`); if (n) { n.focus(); if (fpos != null) n.setSelectionRange(fpos, fpos); } }
@@ -1052,6 +1078,465 @@ function editDeliverable(cid, did) {
   });
 }
 
+/* ============================== Cotizaciones (quotes) ============================== */
+const IVA_RATE = 0.16;
+const SERVICE_CATS = [['video', 'Video'], ['photo', 'Photography'], ['social', 'Social media'], ['ads', 'Ads campaigns'], ['brand', 'Personal brand'], ['other', 'Other']];
+const CAT = Object.fromEntries(SERVICE_CATS);
+const QSTATUS = {
+  draft: { name: 'Draft', color: 'var(--t-contact)' },
+  sent: { name: 'Sent', color: 'var(--s-proposal)' },
+  accepted: { name: 'Accepted', color: 'var(--ok)' },
+  rejected: { name: 'Rejected', color: 'var(--danger)' },
+};
+/* The standard "machote": what Silverback usually charges for. Prices are examples to edit. */
+const STANDARD_SERVICES = [
+  ['video', 'Video comercial', 'Producción completa: guion, grabación y edición', 'video', 25000],
+  ['video', 'Video para anuncios', 'Video corto pensado para Meta Ads o Google Ads', 'video', 6000],
+  ['video', 'Video talking head', 'Persona hablando a cámara, editado con subtítulos', 'video', 3500],
+  ['video', 'Reel / video corto', 'Edición vertical para Instagram y TikTok', 'video', 2500],
+  ['photo', 'Sesión de fotos', 'Media jornada, incluye 20 fotos editadas', 'sesión', 8000],
+  ['photo', 'Foto editada adicional', '', 'foto', 350],
+  ['social', 'Posts para redes sociales', 'Diseño y copy', 'post', 600],
+  ['social', 'Carrusel', 'Hasta 10 láminas', 'carrusel', 900],
+  ['social', 'Historias', '', 'historia', 250],
+  ['social', 'Community management', 'Publicación y respuesta a comentarios y mensajes', 'mes', 6000],
+  ['ads', 'Administración de Meta Ads', 'Facebook e Instagram, incluye reporte mensual', 'mes', 7000],
+  ['ads', 'Administración de Google Ads', 'Búsqueda y display, incluye reporte mensual', 'mes', 8000],
+  ['ads', 'Configuración de campaña', 'Estructura, públicos y anuncios', 'campaña', 4000],
+  ['brand', 'Estrategia de marca personal', 'Posicionamiento, tono y plan de contenido', 'proyecto', 15000],
+  ['brand', 'Gestión de marca personal', 'Contenido y presencia mensual en redes', 'mes', 12000],
+  ['other', 'Consultoría', '', 'hora', 1200],
+];
+const standardServices = () => STANDARD_SERVICES.map(([category, name, description, unit, price]) => ({ id: uid(), category, name, description, unit, price }));
+const DEFAULT_TERMS = 'Precios en pesos mexicanos (MXN).\nAnticipo del 50% para iniciar y 50% a la entrega.\nIncluye hasta 2 rondas de cambios por entregable.';
+const business = () => ({ name: 'Silverback', legalName: '', rfc: '', email: '', phone: '', address: '', website: '', bank: '', terms: DEFAULT_TERMS, validDays: 15, ...(byId('settings', 'business') || {}) });
+
+const money2 = (v) => '$' + (Math.round((+v || 0) * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const parseNum = (v) => { const n = Number(String(v ?? '').replace(/[^\d.]/g, '')); return Number.isFinite(n) ? n : 0; };
+const fmtDateEs = (s) => s ? new Date(s + 'T12:00').toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+const quoteValidUntil = (q) => isoDate(shiftDays(Math.max(0, Math.round(+q.validDays || 0)), new Date((q.date || today()) + 'T12:00')));
+function quoteTotals(q) {
+  const sub = sum(q.items || [], i => (+i.qty || 0) * (+i.price || 0));
+  const disc = Math.min(sub, +q.discount || 0);
+  const base = sub - disc;
+  const iva = q.iva ? Math.round(base * IVA_RATE * 100) / 100 : 0;
+  return { sub, disc, base, iva, total: base + iva };
+}
+const quotesOf = (cid) => db.quotes.filter(q => q.contactId === cid).sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.number || '').localeCompare(a.number || ''));
+const quotePill = (s) => `<span class="pill" style="--c:${QSTATUS[s]?.color}">${esc(QSTATUS[s]?.name || s)}</span>`;
+function nextQuoteNumber() {
+  const pre = `COT-${new Date().getFullYear()}-`;
+  const n = Math.max(0, ...db.quotes.map(q => String(q.number || '')).filter(s => s.startsWith(pre)).map(s => parseInt(s.slice(pre.length), 10) || 0));
+  return pre + String(n + 1).padStart(3, '0');
+}
+function newQuote(contactId) {
+  if (!ready) { toast('Still loading your data — try again in a moment'); return; }
+  const q = { id: uid(), number: nextQuoteNumber(), contactId: contactId || '', title: '', date: today(), validDays: business().validDays || 15,
+    status: 'draft', iva: true, discount: 0, items: [], notes: '', createdAt: today() };
+  db.quotes.push(q);
+  openQuote(q.id);
+  persist();
+  toast(`Cotización ${q.number} started`);
+}
+function openQuote(id) {
+  ui.quoteId = id; ui.drawer = null;
+  if (location.hash !== '#quotes') location.hash = '#quotes'; else { render(); $('#view').scrollTop = 0; }
+}
+function addQuoteLine(q, s) {
+  q.items = q.items || [];
+  q.items.push(s ? { id: uid(), serviceId: s.id, name: s.name, description: s.description || '', qty: 1, unit: s.unit || '', price: +s.price || 0 }
+    : { id: uid(), name: '', description: '', qty: 1, unit: '', price: 0 });
+}
+let quoteSaveTimer = null;
+function persistSoon() { clearTimeout(quoteSaveTimer); quoteSaveTimer = setTimeout(persist, 350); }
+
+/* ---------- The cotización document (same layout on screen and in the PDF) ---------- */
+function quoteDocHTML(q) {
+  const b = business(), c = byId('contacts', q.contactId), co = c && companyOf(c), t = quoteTotals(q);
+  const items = (q.items || []).filter(i => i.name || +i.price);
+  const issuer = [b.legalName, b.rfc && `RFC ${b.rfc}`, b.email, b.phone, b.website].filter(Boolean).map(esc).join(' · ');
+  return `<div class="qdoc" data-testid="quote-doc">
+    <div class="qdoc-band"><img src="assets/emblem.png" alt="" width="44" height="44"><div class="qdoc-brand">${esc(b.name || 'Silverback')}</div>
+      <div class="qdoc-kind"><div>COTIZACIÓN</div><div class="qdoc-num">${esc(q.number)}</div></div></div>
+    ${issuer ? `<div class="qdoc-issuer">${issuer}</div>` : ''}
+    <div class="qdoc-meta">
+      <div><div class="qdoc-lab">Para</div><div class="qdoc-strong">${c ? esc(c.name) : '<span class="qdoc-missing">Elige un cliente</span>'}</div>
+        ${co ? `<div>${esc(co.name)}</div>` : ''}${c?.email ? `<div>${esc(c.email)}</div>` : ''}${c?.phone ? `<div>${esc(c.phone)}</div>` : ''}</div>
+      <div><div class="qdoc-lab">Fecha</div><div>${esc(fmtDateEs(q.date))}</div>
+        <div class="qdoc-lab" style="margin-top:6px">Vigencia</div><div>Hasta el ${esc(fmtDateEs(quoteValidUntil(q)))}</div></div>
+    </div>
+    ${q.title ? `<div class="qdoc-title"><span class="qdoc-lab">Concepto</span> ${esc(q.title)}</div>` : ''}
+    <table class="qdoc-table"><thead><tr><th>Servicio</th><th class="n">Cant.</th><th class="n">Precio unitario</th><th class="n">Importe</th></tr></thead>
+      <tbody>${items.length ? items.map(i => `<tr><td><b>${esc(i.name || 'Servicio')}</b>${i.description ? `<div class="qdoc-desc">${esc(i.description)}</div>` : ''}</td>
+        <td class="n">${esc(+i.qty || 0)}</td><td class="n">${money2(i.price)}${i.unit ? `<div class="qdoc-desc">por ${esc(i.unit)}</div>` : ''}</td><td class="n">${money2((+i.qty || 0) * (+i.price || 0))}</td></tr>`).join('')
+      : '<tr><td colspan="4" class="qdoc-missing">Agrega servicios desde el machote</td></tr>'}</tbody></table>
+    <div class="qdoc-totals">
+      <div><span>Subtotal</span><span>${money2(t.sub)}</span></div>
+      ${t.disc ? `<div><span>Descuento</span><span>− ${money2(t.disc)}</span></div>` : ''}
+      ${q.iva ? `<div><span>IVA (16%)</span><span>${money2(t.iva)}</span></div>` : ''}
+      <div class="qdoc-total"><span>Total</span><span>${money2(t.total)} MXN</span></div>
+      ${q.iva ? '' : '<div class="qdoc-note">Precios sin IVA. Si requiere factura se agrega el 16% de IVA.</div>'}
+    </div>
+    ${q.notes ? `<div class="qdoc-block"><div class="qdoc-lab">Notas</div><div class="qdoc-pre">${esc(q.notes)}</div></div>` : ''}
+    ${b.terms ? `<div class="qdoc-block"><div class="qdoc-lab">Condiciones</div><div class="qdoc-pre">${esc(b.terms)}</div></div>` : ''}
+    ${b.bank ? `<div class="qdoc-block"><div class="qdoc-lab">Datos bancarios</div><div class="qdoc-pre">${esc(b.bank)}</div></div>` : ''}
+  </div>`;
+}
+
+/* ---------- Views ---------- */
+function viewQuotes() {
+  const q = ui.quoteId && byId('quotes', ui.quoteId);
+  if (q) return quoteEditor(q);
+  ui.quoteId = null;
+  const tab = ui.quotes.tab;
+  const tabs = `<div class="tabs" role="tablist" style="margin-bottom:16px">${[['list', 'Cotizaciones'], ['machote', 'Machote · price list'], ['business', 'Business details']].map(([k, l]) =>
+    `<button class="tab ${tab === k ? 'on' : ''}" role="tab" aria-selected="${tab === k}" data-action="quotes-tab" data-tab="${k}">${l}</button>`).join('')}</div>`;
+  return tabs + (tab === 'machote' ? viewMachote() : tab === 'business' ? viewBusiness() : viewQuoteList());
+}
+function viewQuoteList() {
+  const f = ui.quotes;
+  const all = db.quotes;
+  const by = (s) => all.filter(q => q.status === s);
+  const tot = (arr) => sum(arr, q => quoteTotals(q).total);
+  const decided = by('accepted').length + by('rejected').length;
+  const list = all.filter(q => (f.status === 'all' || q.status === f.status) && (!f.q || norm([q.number, q.title, byId('contacts', q.contactId)?.name, companyOf(byId('contacts', q.contactId) || {})?.name].join(' ')).includes(norm(f.q))))
+    .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.number || '').localeCompare(a.number || ''));
+  return `<div class="stats" data-testid="quote-stats">
+    <div class="stat" style="--c:var(--s-proposal)" data-stat="sent"><div class="stat-label">${icon('mail')}Sent, waiting for an answer</div>
+      <div class="stat-value">${by('sent').length}</div><div class="stat-sub">Worth <b>${money(tot(by('sent')))}</b></div></div>
+    <div class="stat" style="--c:var(--ok)" data-stat="accepted"><div class="stat-label">${icon('check')}Accepted</div>
+      <div class="stat-value">${by('accepted').length}</div><div class="stat-sub">Worth <b>${money(tot(by('accepted')))}</b></div></div>
+    <div class="stat" style="--c:var(--accent)" data-stat="rate"><div class="stat-label">${icon('trend')}Acceptance rate</div>
+      <div class="stat-value">${decided ? Math.round(by('accepted').length / decided * 100) + '%' : '—'}</div><div class="stat-sub">${decided} answered</div></div>
+    <div class="stat" style="--c:var(--t-contact)" data-stat="drafts"><div class="stat-label">${icon('edit')}Drafts</div>
+      <div class="stat-value">${by('draft').length}</div><div class="stat-sub">Not sent yet</div></div>
+  </div>
+  <div class="panel">
+    <div style="padding:12px 16px;border-bottom:1px solid var(--line);display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+      <div class="tabs" role="tablist">${[['all', 'All'], ...Object.entries(QSTATUS).map(([k, s]) => [k, s.name])].map(([k, l]) =>
+        `<button class="tab ${f.status === k ? 'on' : ''}" role="tab" aria-selected="${f.status === k}" data-action="quote-status-filter" data-status="${k}">${l} <span class="n">${k === 'all' ? all.length : by(k).length}</span></button>`).join('')}</div>
+      <div class="filter-search">${icon('search')}<input class="input" data-filter="quotes.q" value="${esc(f.q)}" placeholder="Filter cotizaciones…" aria-label="Filter cotizaciones" style="width:200px"></div>
+      <span class="grow"></span>
+      <button class="btn primary" data-action="new-quote">${icon('plus')}New cotización</button>
+    </div>
+    ${list.length ? `<div class="table-wrap" style="border:0;border-radius:0"><table data-testid="quotes-table">
+      <thead><tr><th>Number</th><th>Client</th><th>Concept</th><th>Date</th><th class="num">Total</th><th>Status</th></tr></thead>
+      <tbody>${list.map(q => { const c = byId('contacts', q.contactId); return `<tr data-action="open-quote" data-id="${q.id}" tabindex="0">
+        <td class="mono">${esc(q.number)}</td>
+        <td>${c ? `<div class="who">${avatar(c)}<div><div class="who-name">${esc(c.name)}</div><div class="who-sub">${esc(companyOf(c)?.name || '')}</div></div></div>` : '<span class="muted">No client</span>'}</td>
+        <td>${esc(q.title || '—')}<div class="who-sub">${(q.items || []).length} line${(q.items || []).length === 1 ? '' : 's'}${q.iva ? ' · with IVA' : ''}</div></td>
+        <td class="muted">${esc(fmtDate(q.date))}</td>
+        <td class="num">${money2(quoteTotals(q).total)}</td>
+        <td>${quotePill(q.status)}</td></tr>`; }).join('')}</tbody></table></div>`
+    : `<div class="empty"><strong>${all.length ? 'No cotizaciones match' : 'No cotizaciones yet'}</strong>${all.length ? 'Try another filter.' : 'Create one here, or from a client’s panel. Set up your machote first so you can add services in one click.'}</div>`}
+  </div>`;
+}
+function viewMachote() {
+  const svcs = db.services;
+  if (!svcs.length) return `<div class="panel"><div class="empty" data-testid="machote-empty"><strong>Your machote is empty</strong>
+    The machote is your price list: the services you sell and what you usually charge. Every cotización starts from it.
+    <div style="margin-top:14px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+      <button class="btn primary" data-action="load-services">${icon('refresh')}Start with the standard list</button>
+      <button class="btn" data-action="new-service">${icon('plus')}Add a service</button></div>
+    <div class="muted" style="margin-top:10px;font-size:12.5px">The standard list has videos (commercial, for ads, talking head), photos, posts, Meta Ads, Google Ads and personal brand work, with example prices for you to change.</div></div></div>`;
+  return `<div class="panel" style="margin-bottom:16px"><div class="panel-head">${icon('note')}<h2>Machote</h2><span class="sub">${svcs.length} services · prices without IVA</span>
+      <span class="right"><button class="btn sm primary" data-action="new-service">${icon('plus')}Add service</button></span></div>
+    <div class="panel-body muted" style="padding-top:0">These are your usual prices. On each cotización you can still change the quantity and the price.</div></div>
+  ${SERVICE_CATS.filter(([k]) => svcs.some(s => (CAT[s.category] ? s.category : 'other') === k)).map(([k, label]) => `<div class="table-wrap" style="margin-bottom:14px"><table data-testid="machote-table" style="table-layout:fixed">
+    <thead><tr><th>${esc(label)}</th><th style="width:22%">Unit</th><th class="num" style="width:130px">Price</th><th style="width:56px"></th></tr></thead>
+    <tbody>${svcs.filter(s => (CAT[s.category] ? s.category : 'other') === k).sort((a, b) => a.name.localeCompare(b.name)).map(s => `<tr data-action="edit-service" data-id="${s.id}" tabindex="0">
+      <td><div class="who-name">${esc(s.name)}</div>${s.description ? `<div class="who-sub">${esc(s.description)}</div>` : ''}</td>
+      <td class="muted">${esc(s.unit ? 'per ' + s.unit : '—')}</td>
+      <td class="num">${money(s.price)}</td>
+      <td><span class="icon-btn" aria-hidden="true">${icon('edit')}</span></td></tr>`).join('')}</tbody></table></div>`).join('')}`;
+}
+function viewBusiness() {
+  const b = business();
+  const row = (l, v) => `<div class="fact"><dt>${l}</dt><dd>${v ? `<span style="white-space:pre-wrap">${esc(v)}</span>` : '<span class="muted">—</span>'}</dd></div>`;
+  return `<div class="grid-2"><div class="panel" data-testid="business-panel">
+    <div class="panel-head">${icon('building')}<h2>What appears on your cotizaciones</h2>
+      <span class="right"><button class="btn sm primary" data-action="edit-business">${icon('edit')}Edit</button></span></div>
+    <div class="panel-body"><dl class="facts">
+      ${row('Brand name', b.name)}${row('Legal name (razón social)', b.legalName)}${row('RFC', b.rfc)}${row('Email', b.email)}${row('Phone', b.phone)}${row('Website', b.website)}
+      <div class="fact" style="grid-column:1/-1"><dt>Address</dt><dd>${b.address ? esc(b.address) : '<span class="muted">—</span>'}</dd></div>
+      <div class="fact"><dt>Valid for</dt><dd>${esc(b.validDays)} days</dd></div>
+      <div class="fact" style="grid-column:1/-1"><dt>Terms (condiciones)</dt><dd style="white-space:pre-wrap">${b.terms ? esc(b.terms) : '<span class="muted">—</span>'}</dd></div>
+      <div class="fact" style="grid-column:1/-1"><dt>Bank details (datos bancarios)</dt><dd style="white-space:pre-wrap">${b.bank ? esc(b.bank) : '<span class="muted">—</span>'}</dd></div>
+    </dl></div></div>
+    <div class="panel"><div class="panel-head">${icon('note')}<h2>How cotizaciones work</h2></div><div class="panel-body q-help">
+      <p><b>1.</b> Set your prices once in the <b>Machote</b>.</p>
+      <p><b>2.</b> Open a client and choose <b>New cotización</b>, or start one here.</p>
+      <p><b>3.</b> Add services from the machote, change quantities or prices, and tick <b>Factura</b> if the client needs one (adds 16% IVA).</p>
+      <p><b>4.</b> Download the PDF and send it. Mark it <b>Sent</b>, then <b>Accepted</b> to add it to your pipeline as won.</p>
+    </div></div></div>`;
+}
+function quoteEditor(q) {
+  const t = quoteTotals(q);
+  const svcs = db.services;
+  const c = byId('contacts', q.contactId);
+  const dealLinked = q.dealId && byId('deals', q.dealId);
+  const inp = (field, attrs = '') => `id="q-${field}" data-q="${field}" ${attrs}`;
+  return `<div class="q-top" data-testid="quote-editor">
+    <button class="btn sm ghost" data-action="close-quote">${icon('arrow')}<span>All cotizaciones</span></button>
+    <h2 class="q-num mono">${esc(q.number)}</h2>${quotePill(q.status)}
+    <span class="grow"></span>
+    <button class="btn" data-action="quote-duplicate" data-id="${q.id}">${icon('copy')}Duplicate</button>
+    <button class="btn danger" data-action="quote-delete" data-id="${q.id}" aria-label="Delete cotización">${icon('trash')}</button>
+    <button class="btn primary" data-action="quote-pdf" data-id="${q.id}">${icon('download')}Download PDF</button>
+  </div>
+  <div class="q-grid">
+    <div class="stack">
+      <div class="panel"><div class="panel-head">${icon('user')}<h2>Client and details</h2></div><div class="panel-body q-fields">
+        <div class="field span2"><label for="q-contactId">Client</label><select class="input" ${inp('contactId')}>${contactSelect('— Choose a client —').map(([v, l]) => `<option value="${esc(v)}" ${v === q.contactId ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
+        <div class="field span2"><label for="q-title">Concept (what is this cotización for?)</label><input class="input" ${inp('title')} value="${esc(q.title)}" placeholder="e.g. Campaña de lanzamiento de primavera"></div>
+        <div class="field"><label for="q-date">Date</label><input class="input" type="date" ${inp('date')} value="${esc(q.date)}"></div>
+        <div class="field"><label for="q-validDays">Valid for (days)</label><input class="input" ${inp('validDays', 'data-num="1" inputmode="numeric"')} value="${esc(q.validDays)}"></div>
+        <div class="field"><label for="q-status">Status</label><select class="input" ${inp('status')}>${Object.entries(QSTATUS).map(([k, s]) => `<option value="${k}" ${k === q.status ? 'selected' : ''}>${s.name}</option>`).join('')}</select></div>
+        <div class="field"><label>Pipeline</label>${dealLinked ? `<button class="btn sm" data-action="open-contact" data-id="${q.contactId}">${icon('coin')}${esc(STAGE[dealLinked.stage]?.name || '')} deal</button>`
+          : `<button class="btn sm" data-action="quote-deal" data-id="${q.id}" ${c ? '' : 'disabled'}>${icon('coin')}Add as deal</button>`}</div>
+      </div></div>
+
+      <div class="panel" data-testid="quote-lines"><div class="panel-head">${icon('coin')}<h2>What we’re charging</h2><span class="sub">${(q.items || []).length} lines</span></div>
+        <div class="panel-body">
+          ${(q.items || []).length ? `<div class="q-lines">${q.items.map(i => `<div class="q-line" data-testid="quote-line" data-line="${i.id}">
+            <div class="q-line-main">
+              <input class="input q-name" id="qi-name-${i.id}" data-qi="${i.id}" data-f="name" value="${esc(i.name)}" placeholder="Service" aria-label="Service">
+              <input class="input q-desc" id="qi-description-${i.id}" data-qi="${i.id}" data-f="description" value="${esc(i.description)}" placeholder="Details shown on the cotización (optional)" aria-label="Details">
+            </div>
+            <div class="q-line-nums">
+              <label class="q-mini"><span>Qty</span><input class="input mono" id="qi-qty-${i.id}" data-qi="${i.id}" data-f="qty" data-num="1" inputmode="decimal" value="${esc(i.qty)}" aria-label="Quantity of ${esc(i.name)}"></label>
+              <label class="q-mini"><span>Unit</span><input class="input" id="qi-unit-${i.id}" data-qi="${i.id}" data-f="unit" value="${esc(i.unit)}" placeholder="video" aria-label="Unit"></label>
+              <label class="q-mini q-price"><span>Price (MXN)</span><input class="input mono" id="qi-price-${i.id}" data-qi="${i.id}" data-f="price" data-num="1" inputmode="decimal" value="${esc(i.price)}" aria-label="Unit price of ${esc(i.name)}"></label>
+              <div class="q-line-total mono" data-line-total="${i.id}">${money2((+i.qty || 0) * (+i.price || 0))}</div>
+              <button class="icon-btn" data-action="quote-line-remove" data-id="${i.id}" aria-label="Remove ${esc(i.name || 'line')}">${icon('x')}</button>
+            </div></div>`).join('')}</div>` : '<div class="muted" style="padding:6px 0 12px">No services yet. Add them from your machote below.</div>'}
+          <div class="q-add">
+            ${svcs.length ? `<select class="input" id="q-add-service" data-action-change="quote-add-service" aria-label="Add a service from the machote">
+              <option value="">＋ Add from machote…</option>
+              ${SERVICE_CATS.filter(([k]) => svcs.some(s => (CAT[s.category] ? s.category : 'other') === k)).map(([k, label]) => `<optgroup label="${esc(label)}">${svcs.filter(s => (CAT[s.category] ? s.category : 'other') === k).map(s => `<option value="${s.id}">${esc(s.name)} — ${money(s.price)}${s.unit ? ' / ' + esc(s.unit) : ''}</option>`).join('')}</optgroup>`).join('')}
+            </select>` : `<button class="btn sm" data-action="quotes-tab" data-tab="machote">${icon('note')}Set up your machote</button>`}
+            <button class="btn sm" data-action="quote-line-add">${icon('plus')}Custom line</button>
+          </div>
+        </div></div>
+
+      <div class="panel"><div class="panel-head">${icon('note')}<h2>Factura, discount and notes</h2></div><div class="panel-body q-fields">
+        <label class="q-check span2"><input type="checkbox" ${inp('iva')} ${q.iva ? 'checked' : ''}><span><b>Client needs a factura</b> — adds 16% IVA to the total</span></label>
+        <div class="field"><label for="q-discount">Discount (MXN, before IVA)</label><input class="input mono" ${inp('discount', 'data-num="1" inputmode="decimal"')} value="${esc(q.discount || '')}" placeholder="0"></div>
+        <div class="field" id="q-totals" data-testid="quote-totals">${quoteTotalsHTML(t, q)}</div>
+        <div class="field span2"><label for="q-notes">Notes for this client (printed on the cotización)</label><textarea class="input" rows="3" ${inp('notes')} placeholder="e.g. Grabación en 1 día en sus instalaciones. Entrega en 10 días hábiles.">${esc(q.notes)}</textarea></div>
+      </div></div>
+    </div>
+    <div class="q-preview-wrap"><div class="q-preview-label">Preview</div><div id="q-preview">${quoteDocHTML(q)}</div></div>
+  </div>`;
+}
+function quoteTotalsHTML(t, q) {
+  return `<div class="q-sum"><div><span>Subtotal</span><b class="mono">${money2(t.sub)}</b></div>
+    ${t.disc ? `<div><span>Discount</span><b class="mono">− ${money2(t.disc)}</b></div>` : ''}
+    <div><span>IVA 16%</span><b class="mono">${q.iva ? money2(t.iva) : 'No factura'}</b></div>
+    <div class="q-sum-total"><span>Total</span><b class="mono" data-testid="quote-total">${money2(t.total)}</b></div></div>`;
+}
+function refreshQuoteLive(q) {
+  const t = quoteTotals(q);
+  for (const i of q.items || []) { const el = $(`[data-line-total="${i.id}"]`); if (el) el.textContent = money2((+i.qty || 0) * (+i.price || 0)); }
+  const tot = $('#q-totals'); if (tot) tot.innerHTML = quoteTotalsHTML(t, q);
+  const pv = $('#q-preview'); if (pv) pv.innerHTML = quoteDocHTML(q);
+}
+function updateQuoteField(el) {
+  const q = byId('quotes', ui.quoteId); if (!q) return;
+  let v = el.type === 'checkbox' ? el.checked : el.value;
+  if (el.dataset.num) v = parseNum(v);
+  if (el.dataset.qi) {
+    const it = (q.items || []).find(i => i.id === el.dataset.qi); if (!it) return;
+    it[el.dataset.f] = v;
+  } else {
+    const field = el.dataset.q, before = q[field];
+    q[field] = v;
+    if (field === 'status' && before !== v) {
+      if (q.contactId) logActivity(q.contactId, 'note', `Cotización ${q.number} marked ${QSTATUS[v].name.toLowerCase()} (${money2(quoteTotals(q).total)})`);
+      if (v === 'accepted' && q.dealId && byId('deals', q.dealId) && byId('deals', q.dealId).stage !== 'won') { moveDeal(q.dealId, 'won'); toast(`${q.number} accepted — the deal moved to Won`); return; }
+      commit(`${q.number} marked ${QSTATUS[v].name.toLowerCase()}`); return;
+    }
+    if (field === 'contactId') { commit(); return; }
+  }
+  refreshQuoteLive(q);
+  persistSoon();
+}
+function editService(id) {
+  const s = id && byId('services', id);
+  openForm({
+    title: s ? 'Edit service' : 'Add a service to the machote', submitLabel: s ? 'Save' : 'Add',
+    values: s || { category: 'video', unit: '' },
+    fields: [
+      { name: 'name', label: 'Service (as it appears on the cotización)', required: true, span: 1, placeholder: 'e.g. Video para anuncios' },
+      { name: 'category', label: 'Type', type: 'select', options: SERVICE_CATS },
+      { name: 'unit', label: 'Charged per', placeholder: 'e.g. video, post, mes, campaña' },
+      { name: 'price', label: 'Usual price (MXN, without IVA)', type: 'number', required: true, placeholder: '6000' },
+      { name: 'description', label: 'Details (optional, printed under the name)', span: 1, placeholder: 'e.g. Hasta 60 segundos, formato vertical' },
+    ],
+    onSubmit: (v) => {
+      if (s) Object.assign(s, v); else db.services.push({ id: uid(), ...v });
+      commit(s ? 'Service saved' : 'Service added to the machote');
+    },
+    onDelete: s ? async () => { if (await ask(`Remove “${s.name}” from the machote? Cotizaciones that already use it keep their lines.`, 'Remove')) { db.services = db.services.filter(x => x.id !== s.id); commit('Service removed'); } } : null,
+  });
+}
+function editBusiness() {
+  const b = business();
+  openForm({
+    title: 'Business details for cotizaciones', submitLabel: 'Save', values: b,
+    fields: [
+      { name: 'name', label: 'Brand name', required: true },
+      { name: 'legalName', label: 'Legal name (razón social)' },
+      { name: 'rfc', label: 'RFC' },
+      { name: 'email', label: 'Email', type: 'email' },
+      { name: 'phone', label: 'Phone' },
+      { name: 'website', label: 'Website' },
+      { name: 'address', label: 'Address', span: 1 },
+      { name: 'validDays', label: 'Cotizaciones are valid for (days)', type: 'number' },
+      { name: 'terms', label: 'Terms printed on every cotización', type: 'textarea', span: 1 },
+      { name: 'bank', label: 'Bank details (optional)', type: 'textarea', span: 1, placeholder: 'Banco, titular, CLABE' },
+    ],
+    onSubmit: (v) => {
+      v.validDays = Math.max(1, Math.round(v.validDays) || 15);
+      const cur = byId('settings', 'business');
+      if (cur) Object.assign(cur, v); else db.settings.push({ id: 'business', ...v });
+      commit('Business details saved');
+    },
+  });
+}
+let jsPdfLoading = null;
+function loadJsPdf() {
+  if (window.jspdf?.jsPDF) return Promise.resolve(window.jspdf.jsPDF);
+  jsPdfLoading = jsPdfLoading || new Promise((res, rej) => {
+    const s = document.createElement('script'); s.src = 'vendor/jspdf.umd.min.js';
+    s.onload = () => window.jspdf?.jsPDF ? res(window.jspdf.jsPDF) : rej(new Error('no jsPDF'));
+    s.onerror = () => { jsPdfLoading = null; rej(new Error('PDF library failed to load')); };
+    document.head.appendChild(s);
+  });
+  return jsPdfLoading;
+}
+/* Silverback emblem on black, embedded so the PDF never depends on fetching a file. */
+const PDF_LOGO = 'data:image/jpeg;base64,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';
+async function buildQuotePdf(q) {
+  const JsPDF = await loadJsPdf();
+  const b = business(), c = byId('contacts', q.contactId), co = c && companyOf(c), t = quoteTotals(q);
+  const doc = new JsPDF({ unit: 'pt', format: 'letter' });
+  const W = 612, H = 792, M = 48, R = W - M;
+  const GOLD = [246, 186, 27], INK = [20, 20, 18], GREY = [110, 108, 100], LINE = [225, 222, 214];
+  const txt = (s, x, y, o = {}) => doc.text(String(s ?? ''), x, y, o);
+  const font = (style, size, color = INK) => { doc.setFont('helvetica', style); doc.setFontSize(size); doc.setTextColor(...color); };
+  // header band
+  doc.setFillColor(5, 5, 5); doc.rect(0, 0, W, 92, 'F');
+  doc.setFillColor(...GOLD); doc.rect(0, 92, W, 3, 'F');
+  const logo = PDF_LOGO;
+  try { doc.addImage(logo, 'JPEG', M, 20, 52, 52); } catch (e) { /* draw without logo */ }
+  font('bold', 20, GOLD); txt((b.name || 'Silverback').toUpperCase(), M + (logo ? 66 : 0), 53);
+  font('bold', 16, [255, 255, 255]); txt('COTIZACIÓN', R, 44, { align: 'right' });
+  font('normal', 11, GOLD); txt(q.number, R, 62, { align: 'right' });
+  let y = 116;
+  const issuer = [b.legalName, b.rfc && `RFC ${b.rfc}`, b.email, b.phone, b.website].filter(Boolean).join('  ·  ');
+  if (issuer) { font('normal', 8.5, GREY); doc.splitTextToSize(issuer, R - M).forEach(l => { txt(l, M, y); y += 11; }); }
+  if (b.address) { font('normal', 8.5, GREY); txt(b.address, M, y); y += 11; }
+  y += 14;
+  // client + dates
+  const top = y;
+  font('bold', 8, GREY); txt('PARA', M, y); y += 15;
+  font('bold', 12); txt(c ? c.name : '—', M, y); y += 15;
+  font('normal', 9.5, [60, 58, 52]);
+  for (const l of [co?.name, c?.email, c?.phone].filter(Boolean)) { txt(l, M, y); y += 13; }
+  let y2 = top; const X2 = 360;
+  font('bold', 8, GREY); txt('FECHA', X2, y2); y2 += 15; font('normal', 10); txt(fmtDateEs(q.date), X2, y2); y2 += 20;
+  font('bold', 8, GREY); txt('VIGENCIA', X2, y2); y2 += 15; font('normal', 10); txt('Hasta el ' + fmtDateEs(quoteValidUntil(q)), X2, y2); y2 += 13;
+  y = Math.max(y, y2) + 14;
+  if (q.title) { font('bold', 8, GREY); txt('CONCEPTO', M, y); y += 14; font('bold', 11); doc.splitTextToSize(q.title, R - M).forEach(l => { txt(l, M, y); y += 14; }); y += 6; }
+  // items table
+  const cQty = 360, cPrice = 470, cAmt = R;
+  const head = () => {
+    doc.setFillColor(...GOLD); doc.rect(M, y, R - M, 22, 'F');
+    font('bold', 8.5, INK); txt('SERVICIO', M + 8, y + 14); txt('CANT.', cQty, y + 14, { align: 'right' }); txt('PRECIO UNITARIO', cPrice, y + 14, { align: 'right' }); txt('IMPORTE', cAmt - 8, y + 14, { align: 'right' });
+    y += 22;
+  };
+  const room = (h) => { if (y + h > H - 70) { doc.addPage(); y = M; head(); } };
+  head();
+  const items = (q.items || []).filter(i => i.name || +i.price);
+  for (const i of items) {
+    font('bold', 10); const nameL = doc.splitTextToSize(i.name || 'Servicio', cQty - M - 60);
+    font('normal', 8.5); const descL = i.description ? doc.splitTextToSize(i.description, cQty - M - 60) : [];
+    const h = Math.max(12 + nameL.length * 13 + descL.length * 11 + 6, i.unit ? 36 : 0);
+    room(h);
+    let yy = y + 16;
+    font('bold', 10); nameL.forEach(l => { txt(l, M + 8, yy); yy += 13; });
+    font('normal', 8.5, GREY); descL.forEach(l => { txt(l, M + 8, yy - 1); yy += 11; });
+    font('normal', 10); txt(String(+i.qty || 0), cQty, y + 16, { align: 'right' });
+    txt(money2(i.price), cPrice, y + 16, { align: 'right' });
+    if (i.unit) { font('normal', 8.5, GREY); txt('por ' + i.unit, cPrice, y + 28, { align: 'right' }); }
+    font('bold', 10); txt(money2((+i.qty || 0) * (+i.price || 0)), cAmt - 8, y + 16, { align: 'right' });
+    y += h;
+    doc.setDrawColor(...LINE); doc.setLineWidth(0.6); doc.line(M, y, R, y);
+  }
+  // totals
+  y += 16; room(110);
+  const lab = 440;
+  const line = (l, v, bold) => { font(bold ? 'bold' : 'normal', 10, bold ? INK : [60, 58, 52]); txt(l, lab, y, { align: 'right' }); txt(v, cAmt - 8, y, { align: 'right' }); y += 16; };
+  line('Subtotal', money2(t.sub));
+  if (t.disc) line('Descuento', '- ' + money2(t.disc));
+  if (q.iva) line('IVA (16%)', money2(t.iva));
+  y += 2;
+  doc.setFillColor(...GOLD); doc.rect(lab - 110, y - 4, cAmt - lab + 110, 26, 'F');
+  font('bold', 12, INK); txt('TOTAL', lab, y + 13, { align: 'right' }); txt(money2(t.total) + ' MXN', cAmt - 8, y + 13, { align: 'right' });
+  y += 36;
+  if (!q.iva) { font('italic', 8.5, GREY); txt('Precios sin IVA. Si requiere factura se agrega el 16% de IVA.', cAmt - 8, y, { align: 'right' }); y += 16; }
+  // notes, terms, bank details
+  for (const [title, body] of [['NOTAS', q.notes], ['CONDICIONES', b.terms], ['DATOS BANCARIOS', b.bank]]) {
+    if (!body) continue;
+    font('normal', 9, [60, 58, 52]); const lines = doc.splitTextToSize(body, R - M);
+    room(26 + lines.length * 12);
+    y += 8; font('bold', 8, GREY); txt(title, M, y); y += 13;
+    font('normal', 9, [60, 58, 52]); lines.forEach(l => { room(12); txt(l, M, y); y += 12; });
+  }
+  // footer on every page
+  const pages = doc.getNumberOfPages();
+  for (let p = 1; p <= pages; p++) {
+    doc.setPage(p);
+    doc.setDrawColor(...LINE); doc.line(M, H - 40, R, H - 40);
+    font('normal', 8, GREY);
+    txt(`${b.name || 'Silverback'} · ${q.number}`, M, H - 26);
+    txt(`Página ${p} de ${pages}`, R, H - 26, { align: 'right' });
+  }
+  return doc;
+}
+async function downloadQuotePdf(q, btn) {
+  if (!(q.items || []).length) { toast('Add at least one service first'); return; }
+  const c = byId('contacts', q.contactId);
+  const filename = `${q.number}${c ? ' ' + c.name : ''}.pdf`.replace(/[\\/:*?"<>|]+/g, '-');
+  if (btn) btn.disabled = true;
+  try {
+    const doc = await buildQuotePdf(q);
+    const blob = doc.output('blob');
+    if (hosted()) {
+      let dl = null; try { dl = await window.claude.use('downloads'); } catch (e) { dl = null; }
+      if (!dl) { toast('Downloads are not available in this view'); return; }
+      try { await dl.save({ filename, data: blob }); toast('PDF saved'); }
+      catch (e) { if (e?.code !== 'declined') toast(e?.code === 'host_unavailable' ? 'This app cannot save files — open the CRM in a browser to download the PDF' : 'The PDF could not be saved'); return; }
+    } else {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = filename; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000); toast('PDF downloaded');
+    }
+    if (q.status === 'draft') toast('Sent it to the client? Set the status to Sent');
+  } catch (e) {
+    console.warn(e); toast('Could not make the PDF. Check your connection and try again');
+  } finally { if (btn) btn.disabled = false; }
+}
+function quotesSection(c) {
+  const qs = quotesOf(c.id);
+  return `<div class="section" data-testid="quotes-section"><div class="section-head"><h3>Cotizaciones · ${qs.length}</h3>
+    <span class="right"><button class="btn sm" data-action="new-quote" data-contact="${c.id}">${icon('plus')}New cotización</button></span></div>
+    ${qs.length ? `<div class="panel">${qs.map(q => `<div class="ret-row" data-action="open-quote" data-id="${q.id}" role="button" tabindex="0">
+      <span class="mono" style="font-size:12px">${esc(q.number)}</span>
+      <div class="fu-main"><div class="fu-name">${esc(q.title || 'Cotización')}</div><div class="fu-task">${esc(fmtDate(q.date))} · ${money2(quoteTotals(q).total)}${q.iva ? ' con IVA' : ''}</div></div>
+      ${quotePill(q.status)}</div>`).join('')}</div>` : '<div class="muted">No cotizaciones yet.</div>'}</div>`;
+}
+
 /* ============================== Drawer ============================== */
 function openDrawer(kind, id) { ui.drawer = { kind, id }; renderDrawer(); setTimeout(() => $('#drawer .close')?.focus(), 30); }
 function closeDrawer() { ui.drawer = null; renderDrawer(); }
@@ -1106,6 +1591,7 @@ function contactDrawer(c) {
       ${c.notes ? `<div class="fact" style="grid-column:1/-1"><dt>Notes</dt><dd style="white-space:pre-wrap">${esc(c.notes)}</dd></div>` : ''}
     </dl></div>
     ${retainerSection(c)}
+    ${quotesSection(c)}
     <div class="section"><div class="section-head"><h3>Deals · ${deals.length}</h3></div>
       ${deals.length ? deals.map(d => miniDeal(d)).join('') : '<div class="muted">No deals yet.</div>'}</div>
     <div class="section"><div class="section-head"><h3>Tasks · ${tasks.filter(t => !t.done).length} open</h3></div>
@@ -1176,7 +1662,7 @@ function openForm({ title, fields, values = {}, submitLabel = 'Save', onSubmit, 
     <button type="button" class="btn" data-action="close-modal">Cancel</button><button type="submit" class="btn primary">${esc(submitLabel)}</button></div>`;
   formHandler = { fields, onSubmit, onDelete };
   dlg.showModal();
-  setTimeout(() => form.querySelector('input,select,textarea')?.focus(), 20);
+  form.querySelector('input,select,textarea')?.focus();
 }
 $('#modal-form').addEventListener('submit', e => {
   e.preventDefault();
@@ -1391,6 +1877,41 @@ const actions = {
     if (!d.done[k]) delete d.done[k];
     commit();
   },
+  'new-quote': (el) => newQuote(el.dataset.contact || ''),
+  'open-quote': (el) => openQuote(el.dataset.id),
+  'close-quote': () => { ui.quoteId = null; ui.quotes.tab = 'list'; render(); },
+  'quotes-tab': (el) => { ui.quoteId = null; ui.quotes.tab = el.dataset.tab; if (location.hash !== '#quotes') location.hash = '#quotes'; else render(); },
+  'quote-status-filter': (el) => { ui.quotes.status = el.dataset.status; render(); },
+  'load-services': () => { if (db.services.length) return; db.services = standardServices(); commit('Standard price list added — change the prices to yours'); },
+  'new-service': () => editService(null),
+  'edit-service': (el) => editService(el.dataset.id),
+  'edit-business': () => editBusiness(),
+  'quote-pdf': (el) => { const q = byId('quotes', el.dataset.id); if (q) downloadQuotePdf(q, el); },
+  'quote-line-add': () => { const q = byId('quotes', ui.quoteId); if (!q) return; addQuoteLine(q); commit(); $(`#qi-name-${q.items[q.items.length - 1].id}`)?.focus(); },
+  'quote-line-remove': (el) => { const q = byId('quotes', ui.quoteId); if (!q) return; q.items = q.items.filter(i => i.id !== el.dataset.id); commit(); },
+  'quote-duplicate': (el) => {
+    const q = byId('quotes', el.dataset.id); if (!q) return;
+    const n = { ...JSON.parse(JSON.stringify(q)), id: uid(), number: nextQuoteNumber(), status: 'draft', date: today(), createdAt: today() };
+    delete n.dealId; n.items = (n.items || []).map(i => ({ ...i, id: uid() }));
+    db.quotes.push(n); ui.quoteId = n.id; commit(`Copied to ${n.number}`);
+  },
+  'quote-delete': async (el) => {
+    const q = byId('quotes', el.dataset.id); if (!q) return;
+    if (!await ask(`Delete cotización ${q.number}?`)) return;
+    db.quotes = db.quotes.filter(x => x.id !== q.id); ui.quoteId = null; commit(`${q.number} deleted`);
+  },
+  'quote-deal': (el) => {
+    const q = byId('quotes', el.dataset.id); const c = q && byId('contacts', q.contactId);
+    if (!c) { toast('Choose a client first'); return; }
+    const won = q.status === 'accepted';
+    const d = { id: uid(), title: q.title || `Cotización ${q.number}`, contactId: c.id, value: quoteTotals(q).base, stage: won ? 'won' : 'proposal',
+      expectedClose: won ? today() : quoteValidUntil(q), createdAt: today(), stageAt: today(), quoteId: q.id };
+    if (won) d.closedAt = today();
+    db.deals.push(d); q.dealId = d.id;
+    logActivity(c.id, 'stage', `New deal “${d.title}” in ${STAGE[d.stage].name} (${money(d.value)}) from cotización ${q.number}`);
+    if (won && c.type === 'lead') c.type = 'client';
+    commit(`Added to the pipeline in ${STAGE[d.stage].name}`);
+  },
   'new-deal-company': (el) => { const p = contactsOfCompany(el.dataset.company)[0]; if (!p) { toast('Add a person to this company first'); return; } editDeal(null, { contact: p.id }); },
   'new-task': (el) => editTask(null, { contact: el.dataset.contact }),
   'edit-contact': (el) => editContact(el.dataset.id),
@@ -1454,11 +1975,12 @@ const actions = {
     db = seed(); ui.drawer = null; commit('Sample data loaded');
   },
   'erase': async () => {
-    if (!await ask('Erase ALL contacts, companies, deals, tasks and activity? This cannot be undone — export a backup first.', 'Erase everything')) return;
+    if (!await ask('Erase ALL contacts, companies, deals, tasks, activity and cotizaciones? This cannot be undone — export a backup first.', 'Erase everything')) return;
     db = emptyDb(); ui.drawer = null; commit('Everything erased — start fresh');
   },
 };
 document.addEventListener('click', e => {
+  if (e.target.closest('#nav a[data-view="quotes"]')) { ui.quoteId = null; ui.quotes.tab = 'list'; if (location.hash === '#quotes') render(); }
   const el = e.target.closest('[data-action]');
   if (!$('#new-menu').hidden && !e.target.closest('.new-menu')) { $('#new-menu').hidden = true; $('#new-btn').setAttribute('aria-expanded', 'false'); }
   if (!el) return;
@@ -1477,7 +1999,13 @@ $('#scrim').addEventListener('click', closeDrawer);
 
 /* Filter inputs (delegated; re-render keeps focus + caret) */
 document.addEventListener('input', e => {
-  const key = e.target.dataset?.filter; if (!key) return;
+  const t = e.target;
+  if (t.id === 'q-add-service') {
+    const q = byId('quotes', ui.quoteId), sv = byId('services', t.value); if (!q || !sv) return;
+    addQuoteLine(q, sv); commit(`${sv.name} added`); return;
+  }
+  if (t.dataset?.q || t.dataset?.qi) { updateQuoteField(t); return; }
+  const key = t.dataset?.filter; if (!key) return;
   const [scope, field] = key.split('.');
   ui[scope][field] = e.target.value;
   const isText = e.target.tagName === 'INPUT';

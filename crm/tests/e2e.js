@@ -10,7 +10,7 @@ const SHOTS = process.env.SHOTS || '';
 const results = [];
 async function step(name, fn) {
   try { await fn(); results.push(['PASS', name]); console.log('  ✓', name); }
-  catch (e) { if (SHOTS && globalThis.__page) await globalThis.__page.screenshot({ path: `${SHOTS}/FAIL-${results.length}.png` }).catch(() => {}); results.push(['FAIL', name, e.message]); console.log('  ✗', name, '\n     ', e.message.split('\n')[0]); }
+  catch (e) { if (SHOTS && globalThis.__page) await globalThis.__page.screenshot({ path: `${SHOTS}/FAIL-${results.length}.png` }).catch(() => {}); results.push(['FAIL', name, e.message]); console.log('  ✗', name, '\n     ', e.message.split('\n').slice(0, 6).join(' | ')); }
 }
 const parseMoney = (s) => Number(String(s).replace(/[^\d.-]/g, ''));
 
@@ -350,6 +350,91 @@ const parseMoney = (s) => Number(String(s).replace(/[^\d.-]/g, ''));
     assert.ok(await page.locator('[data-testid="retainers-table"] th:text-is("Next deadline")').count());
   });
 
+  await step('Cotizaciones: build from the machote, IVA and discount, PDF, sent → deal → accepted', async () => {
+    await page.goto(URL + '#clients');
+    await page.click('[data-testid="people-table"] tr:has-text("Valeria Torres")');
+    await page.click('#drawer [data-testid="quotes-section"] [data-action="new-quote"]');
+    await page.waitForSelector('[data-testid="quote-editor"]');
+    const d0 = await db();
+    const q0 = d0.quotes[d0.quotes.length - 1];
+    assert.strictEqual(d0.contacts.find(c => c.id === q0.contactId).name, 'Valeria Torres');
+    assert.ok(/^COT-\d{4}-\d{3}$/.test(q0.number));
+    await page.fill('#q-title', 'Campaña de verano');
+    const svc = (n) => d0.services.find(s => s.name === n).id;
+    await page.selectOption('#q-add-service', svc('Video para anuncios'));
+    await page.waitForSelector('[data-testid="quote-line"]:has-text("") >> nth=0');
+    await page.selectOption('#q-add-service', svc('Administración de Meta Ads'));
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid="quote-line"]').length === 2);
+    const line = page.locator('[data-testid="quote-line"]').first();
+    await line.locator('[data-f="qty"]').fill('3');
+    // 3 × 6,000 + 7,000 = 25,000 + 16% IVA
+    await page.waitForFunction(() => document.querySelector('[data-testid="quote-total"]').textContent === '$29,000.00');
+    await page.uncheck('#q-iva');
+    await page.waitForFunction(() => document.querySelector('[data-testid="quote-total"]').textContent === '$25,000.00');
+    assert.ok((await page.locator('#q-preview').textContent()).includes('Precios sin IVA'));
+    await page.check('#q-iva');
+    await page.fill('#q-discount', '1000');
+    await page.waitForFunction(() => document.querySelector('[data-testid="quote-total"]').textContent === '$27,840.00');
+    assert.ok((await page.locator('#q-preview').textContent()).includes('Campaña de verano'));
+    // custom line
+    await page.click('[data-action="quote-line-add"]');
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid="quote-line"]').length === 3);
+    await page.keyboard.type('Drone');
+    const last = page.locator('[data-testid="quote-line"]').last();
+    await last.locator('[data-f="price"]').fill('2000');
+    await page.waitForFunction(() => document.querySelector('[data-testid="quote-total"]').textContent === '$30,160.00');
+    await page.waitForTimeout(450);  // saved after a short pause
+    const q1 = (await db()).quotes.find(q => q.id === q0.id);
+    assert.strictEqual(q1.items.length, 3); assert.strictEqual(q1.items[2].name, 'Drone'); assert.strictEqual(q1.discount, 1000); assert.strictEqual(q1.iva, true);
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/10-quote-editor.png`, fullPage: true });
+    // PDF
+    const [download] = await Promise.all([page.waitForEvent('download'), page.click('[data-action="quote-pdf"]')]);
+    assert.ok(download.suggestedFilename().startsWith(q0.number) && download.suggestedFilename().endsWith('.pdf'));
+    const pdfPath = await download.path();
+    assert.strictEqual(fs.readFileSync(pdfPath).subarray(0, 5).toString(), '%PDF-');
+    if (SHOTS) fs.copyFileSync(pdfPath, `${SHOTS}/quote.pdf`);
+    // sent -> nav count, add as deal, accepted -> deal won
+    const sent0 = Number(await page.locator('#nc-quotes').textContent() || 0);
+    await page.selectOption('#q-status', 'sent');
+    await page.waitForFunction((n) => Number(document.querySelector('#nc-quotes').textContent) === n + 1, sent0);
+    await page.click('[data-action="quote-deal"]');
+    await page.waitForSelector('.q-grid [data-action="open-contact"]:has-text("Proposal deal")');
+    let d1 = await db(); let q2 = d1.quotes.find(q => q.id === q0.id); let deal = d1.deals.find(x => x.id === q2.dealId);
+    assert.strictEqual(deal.value, 26000);  // pipeline value is before IVA assert.strictEqual(deal.stage, 'proposal');
+    await page.selectOption('#q-status', 'accepted');
+    await page.waitForFunction((id) => window.SilverbackCRM.db.deals.find(x => x.id === id).stage === 'won', deal.id);
+    // list, filter and reload
+    await page.click('[data-action="close-quote"]');
+    await page.click('[data-action="quote-status-filter"][data-status="accepted"]');
+    await page.waitForSelector(`[data-testid="quotes-table"] tr:has-text("${q0.number}")`);
+    await page.reload();
+    await page.goto(URL + '#quotes');
+    await page.waitForSelector(`[data-testid="quotes-table"] tr:has-text("${q0.number}")`);
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/11-quotes.png` });
+    // machote: edit a price; business details
+    await page.click('[data-action="quotes-tab"][data-tab="machote"]');
+    await page.click('[data-testid="machote-table"] tr:has-text("Video comercial")');
+    await page.fill('#f-price', '30000');
+    await page.click('#modal-form button[type="submit"]');
+    await page.waitForSelector('[data-testid="machote-table"] tr:has-text("Video comercial"):has-text("$30,000")');
+    await page.click('[data-action="quotes-tab"][data-tab="business"]');
+    await page.click('[data-action="edit-business"]');
+    await page.fill('#f-rfc', 'SIL240101AB1');
+    await page.click('#modal-form button[type="submit"]');
+    await page.waitForSelector('[data-testid="business-panel"]:has-text("SIL240101AB1")');
+    // the RFC shows on cotizaciones; duplicate + delete
+    await page.click('[data-action="quotes-tab"][data-tab="list"]');
+    await page.click(`[data-testid="quotes-table"] tr:has-text("${q0.number}")`);
+    assert.ok((await page.locator('#q-preview').textContent()).includes('RFC SIL240101AB1'));
+    await page.click('[data-action="quote-duplicate"]');
+    await page.waitForFunction((n) => { const t = document.querySelector('.q-num')?.textContent; return t && t !== n; }, q0.number);
+    const copyNum = await page.locator('.q-num').textContent();
+    await page.click('[data-action="quote-delete"]');
+    await page.click('#confirm-ok');
+    await page.waitForSelector('[data-testid="quotes-table"]');
+    assert.ok(!(await db()).quotes.some(q => q.number === copyNum));
+  });
+
   await step('Erase everything asks first, then empties the CRM', async () => {
     await page.click('[data-action="erase"]');
     await page.click('#confirm-ok');
@@ -387,7 +472,7 @@ const parseMoney = (s) => Number(String(s).replace(/[^\d.-]/g, ''));
     await p.click('[data-testid="welcome"] [data-action="load-sample"]');
     await p.waitForFunction(() => document.querySelector('#save-state').textContent.includes('saved online'));
     const counts = await p.evaluate(() => { const c = {}; for (const k of window.__fake.docs.keys()) { const n = k.split('/')[0]; c[n] = (c[n] || 0) + 1; } return c; });
-    const local = await p.evaluate(() => Object.fromEntries(['companies', 'contacts', 'deals', 'activities', 'tasks'].map(k => [k, window.SilverbackCRM.db[k].length])));
+    const local = await p.evaluate(() => Object.fromEntries(['companies', 'contacts', 'deals', 'activities', 'tasks', 'services', 'quotes', 'settings'].map(k => [k, window.SilverbackCRM.db[k].length])));
     assert.deepStrictEqual(counts, local, 'every record stored as its own document');
     // drag a deal -> stored stage changes
     await p.goto(URL + '#pipeline');
@@ -407,6 +492,20 @@ const parseMoney = (s) => Number(String(s).replace(/[^\d.-]/g, ''));
     await p.waitForFunction(() => window.__fake.saves.length === 1);
     const saved = await p.evaluate(() => window.__fake.saves[0]);
     assert.ok(saved.filename.endsWith('.json') && JSON.parse(saved.data).contacts.length > 0);
+    // a cotización PDF goes through the downloads capability too
+    await p.goto(URL + '#quotes');
+    await p.click('[data-testid="quotes-table"] tbody tr >> nth=0');
+    // typing keeps the caret even when another device's change re-renders the page
+    await p.click('#q-title'); await p.keyboard.press('End'); await p.keyboard.type(' A');
+    await p.evaluate(() => window.__fake.emit('contacts'));
+    await p.keyboard.type('B');
+    assert.ok((await p.inputValue('#q-title')).endsWith(' AB'), 'typing survived a live update');
+    await p.click('[data-action="quote-pdf"]');
+    await p.waitForFunction(() => window.__fake.saves.length === 2);
+    const pdf = await p.evaluate(async () => { const r = window.__fake.saves[1]; return { name: r.filename, head: await r.data.slice(0, 5).text(), size: r.data.size }; });
+    assert.ok(/^COT-\d{4}-\d{3} .+\.pdf$/.test(pdf.name), pdf.name);
+    assert.strictEqual(pdf.head, '%PDF-'); assert.ok(pdf.size > 5000);
+    await p.waitForFunction(() => [...window.__fake.docs.values()].some(b => typeof b.title === 'string' && b.title.endsWith(' AB')));
     if (SHOTS) await p.screenshot({ path: `${SHOTS}/6-online.png` });
     await c2.close();
   });
