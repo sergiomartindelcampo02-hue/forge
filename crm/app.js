@@ -464,6 +464,7 @@ function seed() {
   sched(valeria, 'SEO report', 5);
   sched(mariana, 'Meta Ads campaigns', 3);
   d.services = standardServices();
+  d.services.push(...standardPackages(d.services));
   d.settings = [{ id: 'business', name: 'Silverback', legalName: '', rfc: '', email: '', phone: '', address: '', website: '', bank: '', terms: DEFAULT_TERMS, termsEn: DEFAULT_TERMS_EN, validDays: 15, lang: 'es' }];
   const svc = (name) => d.services.find(s => s.name === name);
   let qn = 0;
@@ -1115,7 +1116,31 @@ const standardServices = () => STANDARD_SERVICES.map(([category, name, descripti
   ({ id: uid(), category, name, description, unit, nameEn, descriptionEn, unitEn, price }));
 const STD_BY_ES = Object.fromEntries(STANDARD_SERVICES.map(r => [norm(r[1]), r]));
 /* A service's text in one language. Older records only have Spanish; the standard list fills in the English. */
+/* Monthly packages: [Spanish name, English name, [[service (Spanish name), how many per month]], price per month]. */
+const STANDARD_PACKAGES = [
+  ['Paquete Inicial', 'Starter package', [['Reel / video corto', 4]], 9000],
+  ['Paquete Crecimiento', 'Growth package', [['Reel / video corto', 6]], 13500],
+  ['Paquete Pro', 'Pro package', [['Reel / video corto', 8], ['Administración de Meta Ads', 1]], 24000],
+  ['Paquete Élite', 'Elite package', [['Reel / video corto', 12], ['Administración de Meta Ads', 1], ['Administración de Google Ads', 1]], 40000],
+];
+function standardPackages(services) {
+  const find = (n) => services.find(s => s.kind !== 'package' && norm(s.name) === norm(n));
+  return STANDARD_PACKAGES.map(([name, nameEn, inc, price]) => ({ id: uid(), kind: 'package', category: 'package', name, nameEn, description: '', descriptionEn: '', price,
+    includes: inc.map(([n, qty]) => ({ serviceId: find(n)?.id, qty })).filter(x => x.serviceId) })).filter(p => p.includes.length);
+}
+const isPackage = (s) => s?.kind === 'package';
+const plainServices = () => db.services.filter(s => !isPackage(s));
+const packagesList = () => db.services.filter(isPackage).sort((a, b) => (+a.price || 0) - (+b.price || 0));
+function pkgIncludes(p, lang) {
+  return (p.includes || []).map(x => { const s = byId('services', x.serviceId); return s && +x.qty ? `${+x.qty} × ${svcText(s, lang).name}` : null; }).filter(Boolean).join(', ');
+}
+const pkgRegular = (p) => sum(p.includes || [], x => (+x.qty || 0) * (+byId('services', x.serviceId)?.price || 0));
 function svcText(s, lang) {
+  if (isPackage(s)) {
+    const inc = pkgIncludes(s, lang), extra = lang === 'en' ? s.descriptionEn : s.description;
+    return { name: (lang === 'en' ? s.nameEn || s.name : s.name || s.nameEn) || '', unit: lang === 'en' ? 'month' : 'mes',
+      description: [inc && (lang === 'en' ? 'Includes each month: ' : 'Incluye al mes: ') + inc, extra].filter(Boolean).join('. ') };
+  }
   const std = STD_BY_ES[norm(s.name)];
   if (lang === 'en') return { name: s.nameEn || std?.[4] || s.name || '', description: s.descriptionEn ?? (std ? std[5] : s.description) ?? '', unit: s.unitEn || std?.[6] || s.unit || '' };
   return { name: s.name || s.nameEn || '', description: s.description ?? '', unit: s.unit || s.unitEn || '' };
@@ -1277,8 +1302,23 @@ function viewQuoteList() {
     : `<div class="empty"><strong>${all.length ? 'No quotes match' : 'No quotes yet'}</strong>${all.length ? 'Try another filter.' : 'Create one here or from a client’s panel. Set up your price list first so you can add services in one click.'}</div>`}
   </div>`;
 }
+function packagesPanel() {
+  const pk = packagesList();
+  if (!pk.length) return `<div class="panel" style="margin-bottom:14px" data-testid="packages-empty"><div class="panel-head">${icon('repeat')}<h2>Monthly packages</h2></div>
+    <div class="panel-body"><p class="muted" style="margin:0 0 12px">Bundle services into a monthly package, like 4, 6, 8 or 12 reels a month with ad campaigns, with one monthly price.</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm primary" data-action="load-packages">${icon('refresh')}Add the standard packages</button>
+    <button class="btn sm" data-action="new-package">${icon('plus')}New package</button></div></div></div>`;
+  return `<div class="table-wrap" style="margin-bottom:14px"><table data-testid="package-table" style="table-layout:fixed">
+    <thead><tr><th>Monthly packages</th><th style="width:22%">Unit</th><th class="num" style="width:130px">Price</th><th style="width:56px"></th></tr></thead>
+    <tbody>${pk.map(p => { const en = svcText(p, 'en'), es = svcText(p, 'es'), reg = pkgRegular(p); return `<tr data-action="edit-package" data-id="${p.id}" tabindex="0">
+      <td><div class="who-name">${esc(en.name)}</div><div class="who-sub">${esc(en.description)}</div>
+        <div class="who-sub es-line"><span class="lang-tag">ES</span> ${esc(es.name)}</div></td>
+      <td class="muted">per month</td>
+      <td class="num">${money(p.price)}${reg > (+p.price || 0) ? `<div class="who-sub">Saves ${money(reg - p.price)}</div>` : ''}</td>
+      <td><span class="icon-btn" aria-hidden="true">${icon('edit')}</span></td></tr>`; }).join('')}</tbody></table></div>`;
+}
 function viewPriceList() {
-  const svcs = db.services;
+  const svcs = plainServices();
   if (!svcs.length) return `<div class="panel"><div class="empty" data-testid="prices-empty"><strong>Your price list is empty</strong>
     The price list holds the services you sell and what you usually charge. Every quote starts from it.
     <div style="margin-top:14px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
@@ -1287,8 +1327,9 @@ function viewPriceList() {
     <div class="muted" style="margin-top:10px;font-size:12.5px">The standard list has videos (commercial, for ads, talking head), photos, posts, Meta Ads, Google Ads and personal brand work, in English and Spanish, with suggested prices you can change.</div></div></div>`;
   const catOf = (s) => CAT[s.category] ? s.category : 'other';
   return `<div class="panel" style="margin-bottom:16px"><div class="panel-head">${icon('note')}<h2>Price list</h2><span class="sub">${svcs.length} services · prices before IVA</span>
-      <span class="right"><button class="btn sm primary" data-action="new-service">${icon('plus')}Add service</button></span></div>
+      <span class="right" style="display:flex;gap:6px"><button class="btn sm" data-action="new-package">${icon('plus')}New package</button><button class="btn sm primary" data-action="new-service">${icon('plus')}Add service</button></span></div>
     <div class="panel-body muted" style="padding-top:0">These are your usual prices. On each quote you can still change the quantity and the price. Each service has an English and a Spanish name, so it reads right on quotes in either language.</div></div>
+  ${packagesPanel()}
   ${SERVICE_CATS.filter(([k]) => svcs.some(s => catOf(s) === k)).map(([k, label]) => `<div class="table-wrap" style="margin-bottom:14px"><table data-testid="price-table" style="table-layout:fixed">
     <thead><tr><th>${esc(label)}</th><th style="width:22%">Unit</th><th class="num" style="width:130px">Price</th><th style="width:56px"></th></tr></thead>
     <tbody>${svcs.filter(s => catOf(s) === k).sort((a, b) => svcText(a, 'en').name.localeCompare(svcText(b, 'en').name)).map(s => { const en = svcText(s, 'en'), es = svcText(s, 'es'); return `<tr data-action="edit-service" data-id="${s.id}" tabindex="0">
@@ -1325,7 +1366,8 @@ function viewBusiness() {
 }
 function quoteEditor(q) {
   const t = quoteTotals(q);
-  const svcs = db.services;
+  const svcs = plainServices(), pk = packagesList();
+  const pkgLines = quotePackageLines(q);
   const c = byId('contacts', q.contactId);
   const L = qLang(q);
   const dealLinked = q.dealId && byId('deals', q.dealId);
@@ -1353,9 +1395,13 @@ function quoteEditor(q) {
         <div class="field"><label for="q-status">Status</label><select class="input" ${inp('status')}>${Object.entries(QSTATUS).map(([k, s]) => `<option value="${k}" ${k === q.status ? 'selected' : ''}>${s.name}</option>`).join('')}</select></div>
         <div class="field"><span class="field-label">Pipeline</span>${dealLinked ? `<button class="btn sm" data-action="open-contact" data-id="${q.contactId}">${icon('coin')}${esc(STAGE[dealLinked.stage]?.name || '')} deal</button>`
           : `<button class="btn sm" data-action="quote-deal" data-id="${q.id}" ${c ? '' : 'disabled'}>${icon('coin')}Add as deal</button>`}</div>
+        ${pkgLines.length ? `<div class="field span2"><span class="field-label">Monthly retainer</span>${c?.retainer?.quoteId === q.id
+          ? `<button class="btn sm" data-action="open-contact" data-id="${c.id}">${icon('repeat')}Retainer active · ${money(c.retainer.fee)} / month</button>`
+          : `<button class="btn sm" data-action="quote-retainer" data-id="${q.id}" ${c ? '' : 'disabled'}>${icon('repeat')}Start monthly retainer from this package</button>
+             <span class="muted" style="font-size:12px">Sets ${c ? esc(c.name) + '’s' : 'the client’s'} monthly fee and what you produce each month, so you can track it in Retainers.</span>`}</div>` : ''}
       </div></div>
 
-      <div class="panel" data-testid="quote-lines"><div class="panel-head">${icon('coin')}<h2>What we’re charging</h2><span class="sub">${(q.items || []).length} lines · written in ${LANGS[L]}</span></div>
+      <div class="panel" data-testid="quote-lines"><div class="panel-head">${icon('coin')}<h2>What we’re charging</h2><span class="sub">${(q.items || []).length} line${(q.items || []).length === 1 ? '' : 's'} · written in ${LANGS[L]}</span></div>
         <div class="panel-body">
           ${(q.items || []).length ? `<div class="q-lines">${q.items.map(i => `<div class="q-line" data-testid="quote-line" data-line="${i.id}">
             <div class="q-line-main">
@@ -1370,8 +1416,9 @@ function quoteEditor(q) {
               <button class="icon-btn" data-action="quote-line-remove" data-id="${i.id}" aria-label="Remove ${esc(i.name || 'line')}">${icon('x')}</button>
             </div></div>`).join('')}</div>` : '<div class="muted" style="padding:6px 0 12px">No services yet. Add them from your price list below.</div>'}
           <div class="q-add">
-            ${svcs.length ? `<select class="input" id="q-add-service" aria-label="Add a service from the price list">
+            ${svcs.length || pk.length ? `<select class="input" id="q-add-service" aria-label="Add a service or package from the price list">
               <option value="">＋ Add from price list…</option>
+              ${pk.length ? `<optgroup label="Monthly packages">${pk.map(p => { const x = svcText(p, L); return `<option value="${p.id}">${esc(x.name)} — ${money(p.price)} / ${esc(x.unit)}</option>`; }).join('')}</optgroup>` : ''}
               ${SERVICE_CATS.filter(([k]) => svcs.some(s => catOf(s) === k)).map(([k, label]) => `<optgroup label="${esc(label)}">${svcs.filter(s => catOf(s) === k).map(s => { const x = svcText(s, L); return `<option value="${s.id}">${esc(x.name)} — ${money(s.price)}${x.unit ? ' / ' + esc(x.unit) : ''}</option>`; }).join('')}</optgroup>`).join('')}
             </select>` : `<button class="btn sm" data-action="quotes-tab" data-tab="prices">${icon('note')}Set up your price list</button>`}
             <button class="btn sm" data-action="quote-line-add">${icon('plus')}Custom line</button>
@@ -1387,6 +1434,53 @@ function quoteEditor(q) {
     </div>
     <div class="q-preview-wrap"><div class="q-preview-label">Preview · ${LANGS[L]}</div><div id="q-preview">${quoteDocHTML(q)}</div></div>
   </div>`;
+}
+const quotePackageLines = (q) => (q.items || []).filter(i => isPackage(byId('services', i.serviceId)));
+async function retainerFromQuote(q) {
+  const c = byId('contacts', q.contactId); if (!c) { toast('Choose a client first'); return; }
+  const lines = quotePackageLines(q); if (!lines.length) return;
+  if (c.retainer && !await ask(`Replace ${c.name}’s current retainer and its deliverables with this package?`, 'Replace')) return;
+  const fee = sum(lines, i => +i.price || 0);
+  const agg = new Map();
+  for (const i of lines) for (const x of byId('services', i.serviceId).includes || []) {
+    const s = byId('services', x.serviceId); if (!s || !+x.qty) continue;
+    const n = svcText(s, 'en').name; agg.set(n, (agg.get(n) || 0) + (+x.qty));
+  }
+  c.retainer = { fee, status: 'active', startDate: today(), billingDay: new Date().getDate(), quoteId: q.id,
+    scope: `${lines.map(i => svcText(byId('services', i.serviceId), 'en').name).join(' + ')} (quote ${q.number})` };
+  c.deliverables = [...agg].map(([name, perMonth]) => ({ id: uid(), name, perMonth, notes: '', done: {} }));
+  if (c.type !== 'client') c.type = 'client';
+  logActivity(c.id, 'note', `Started a monthly retainer at ${money(fee)} per month from quote ${q.number}`);
+  commit(`${c.name} is now on a ${money(fee)} monthly retainer`);
+}
+function editPackage(id) {
+  const p = id && byId('services', id);
+  const svcs = plainServices().sort((a, b) => svcText(a, 'en').name.localeCompare(svcText(b, 'en').name));
+  if (!svcs.length) { toast('Add services to your price list first'); return; }
+  const qtyOf = (sid) => (p?.includes || []).find(x => x.serviceId === sid)?.qty || '';
+  const values = p ? { nameEn: p.nameEn || p.name, name: p.name, descriptionEn: p.descriptionEn, description: p.description, price: p.price } : {};
+  for (const s of svcs) values['inc_' + s.id] = qtyOf(s.id);
+  openForm({
+    title: p ? 'Edit monthly package' : 'New monthly package', submitLabel: p ? 'Save' : 'Add package', values,
+    fields: [
+      { name: 'nameEn', label: 'Name in English', required: true, placeholder: 'e.g. Growth package' },
+      { name: 'name', label: 'Name in Spanish', placeholder: 'e.g. Paquete Crecimiento' },
+      { name: 'price', label: 'Price per month (MXN, before IVA). Leave empty to charge the full price of what’s included', type: 'number', span: 1, placeholder: 'e.g. 13500' },
+      ...svcs.map(s => ({ name: 'inc_' + s.id, label: `${svcText(s, 'en').name} · per month`, type: 'number', placeholder: '0' })),
+      { name: 'descriptionEn', label: 'Extra details in English (optional)', span: 1, placeholder: 'e.g. Monthly content calendar and results report' },
+      { name: 'description', label: 'Extra details in Spanish (optional)', span: 1, placeholder: 'e.g. Calendario de contenido y reporte mensual' },
+    ],
+    onSubmit: (v) => {
+      const pos = (sid) => { const i = (p?.includes || []).findIndex(x => x.serviceId === sid); return i < 0 ? 1e9 : i; };   // keep the package's own order
+      const includes = svcs.map(s => ({ serviceId: s.id, qty: Math.round(+v['inc_' + s.id] || 0) })).filter(x => x.qty > 0).sort((a, b) => pos(a.serviceId) - pos(b.serviceId));
+      if (!includes.length) { toast('Set how many of at least one service the package includes'); return; }
+      const data = { kind: 'package', category: 'package', nameEn: v.nameEn, name: v.name || v.nameEn, descriptionEn: v.descriptionEn, description: v.description, includes };
+      data.price = +v.price || pkgRegular(data);
+      if (p) Object.assign(p, data); else db.services.push({ id: uid(), ...data });
+      commit(p ? 'Package saved' : 'Package added');
+    },
+    onDelete: p ? async () => { if (await ask(`Delete the “${p.nameEn || p.name}” package? Quotes that already use it keep their lines.`, 'Delete')) { db.services = db.services.filter(x => x.id !== p.id); commit('Package deleted'); } } : null,
+  });
 }
 function quoteTotalsHTML(t, q) {
   return `<div class="q-sum"><div><span>Subtotal</span><b class="mono">${money2(t.sub)}</b></div>
@@ -1413,7 +1507,9 @@ function updateQuoteField(el) {
     if (field === 'status' && before !== v) {
       if (q.contactId) logActivity(q.contactId, 'note', `Quote ${q.number} marked ${QSTATUS[v].name.toLowerCase()} (${money2(quoteTotals(q).total)})`);
       if (v === 'accepted' && q.dealId && byId('deals', q.dealId) && byId('deals', q.dealId).stage !== 'won') { moveDeal(q.dealId, 'won'); toast(`${q.number} accepted — the deal moved to Won`); return; }
-      commit(`${q.number} marked ${QSTATUS[v].name.toLowerCase()}`); return;
+      commit(`${q.number} marked ${QSTATUS[v].name.toLowerCase()}`);
+      if (v === 'accepted' && quotePackageLines(q).length && byId('contacts', q.contactId)?.retainer?.quoteId !== q.id) toast('Monthly package accepted. Use “Start monthly retainer” to track it');
+      return;
     }
     if (field === 'contactId') {
       const c = byId('contacts', v);
@@ -1963,7 +2059,11 @@ const actions = {
     const q = byId('quotes', ui.quoteId); if (!q) return;
     editContact(null, { type: 'client', quoteLang: qLang(q), onCreated: (nc) => { const qq = byId('quotes', q.id); if (qq) { qq.contactId = nc.id; if (nc.quoteLang) setQuoteLang(qq, nc.quoteLang); } } });
   },
-  'load-services': () => { if (db.services.length) return; db.services = standardServices(); commit('Standard price list added. Change any price to suit you'); },
+  'load-services': () => { if (db.services.length) return; db.services = standardServices(); db.services.push(...standardPackages(db.services)); commit('Standard price list added. Change any price to suit you'); },
+  'load-packages': () => { if (packagesList().length) return; const pk = standardPackages(plainServices()); if (!pk.length) { toast('Add reels and ads services first'); return; } db.services.push(...pk); commit('Standard monthly packages added'); },
+  'new-package': () => editPackage(null),
+  'edit-package': (el) => editPackage(el.dataset.id),
+  'quote-retainer': (el) => { const q = byId('quotes', el.dataset.id); if (q) retainerFromQuote(q); },
   'new-service': () => editService(null),
   'edit-service': (el) => editService(el.dataset.id),
   'edit-business': () => editBusiness(),

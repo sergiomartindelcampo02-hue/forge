@@ -457,6 +457,36 @@ const parseMoney = (s) => Number(String(s).replace(/[^\d.-]/g, ''));
     assert.ok(!(await db()).quotes.some(q => q.number === copyNum));
   });
 
+  await step('Monthly packages: edit a package, quote it, start a monthly retainer from it', async () => {
+    await page.goto(URL + '#quotes');
+    await page.click('[data-action="quotes-tab"][data-tab="prices"]');
+    for (const n of ['Starter package', 'Growth package', 'Pro package', 'Elite package']) await page.waitForSelector(`[data-testid="package-table"] tr:has-text("${n}")`);
+    const d0 = await db();
+    const reel = d0.services.find(x => x.name === 'Reel / video corto');
+    const pro = d0.services.find(x => x.nameEn === 'Pro package');
+    await page.click('[data-testid="package-table"] tr:has-text("Pro package")');
+    await page.fill(`#f-inc_${reel.id}`, '10');
+    await page.click('#modal-form button[type="submit"]');
+    await page.waitForSelector('[data-testid="package-table"] tr:has-text("10 × Reel / short video")');
+    // quote it for Mariana (Spanish by default)
+    await page.goto(URL + '#clients');
+    await page.click('[data-testid="people-table"] tr:has-text("Mariana Ortega")');
+    await page.click('#drawer [data-testid="quotes-section"] [data-action="new-quote"]');
+    await page.waitForSelector('[data-testid="quote-editor"]');
+    await page.selectOption('#q-add-service', pro.id);
+    await page.waitForFunction(() => document.querySelector('#q-preview').textContent.includes('Incluye al mes: 10 × Reel / video corto, 1 × Administración de Meta Ads'));
+    assert.ok((await page.locator('#q-preview').textContent()).includes('Paquete Pro'));
+    await page.waitForFunction(() => document.querySelector('[data-testid="quote-total"]').textContent === '$27,840.00');  // 24,000 + IVA
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/12-package-quote.png` });
+    // start the retainer (Mariana already has one, so it asks first)
+    await page.click('[data-action="quote-retainer"]');
+    await page.click('#confirm-ok');
+    await page.waitForSelector('.q-grid [data-action="open-contact"]:has-text("Retainer active")');
+    const m = (await db()).contacts.find(c => c.name === 'Mariana Ortega');
+    assert.strictEqual(m.retainer.fee, 24000);
+    assert.deepStrictEqual(m.deliverables.map(x => [x.name, x.perMonth]), [['Reel / short video', 10], ['Meta Ads management', 1]]);
+  });
+
   await step('Erase everything asks first, then empties the CRM', async () => {
     await page.click('[data-action="erase"]');
     await page.click('#confirm-ok');
