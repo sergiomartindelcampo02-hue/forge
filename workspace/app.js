@@ -4,7 +4,9 @@
      Constants & helpers
      ============================================================ */
   const STORE_KEY = 'workspace.v1';
-  const SPACE_COLORS = ['#3046C5', '#C99312', '#1E8A7A', '#A8407A', '#6A55C9', '#4F7F2A', '#2C7DB8', '#B4552B'];
+  const SPACE_COLORS = ['#F4B818', '#FF7A1A', '#3CC6B4', '#E8608E', '#9B8CFF', '#7CCB52', '#4EA8FF', '#D9B48A'];
+  // Earlier palette, mapped onto the brand palette for data saved before the rebrand.
+  const OLD_COLORS = ['#3046C5', '#C99312', '#1E8A7A', '#A8407A', '#6A55C9', '#4F7F2A', '#2C7DB8', '#B4552B'];
   const STATUSES = ['Not started', 'In progress', 'Done'];
   const SECTIONS = [
     { id: 'notes', label: 'Notes' },
@@ -78,6 +80,7 @@
         const s = JSON.parse(raw);
         if (s && s.version === 1 && Array.isArray(s.spaces) && s.spaces.length) {
           s.pages = s.pages || []; s.tasks = s.tasks || []; s.databases = s.databases || [];
+          s.spaces.forEach((sp) => { const k = OLD_COLORS.indexOf(sp.color); if (k >= 0) sp.color = SPACE_COLORS[k]; });
           s.ui = Object.assign({ view: 'space', spaceId: s.spaces[0].id, section: 'notes', itemId: null }, s.ui);
           return s;
         }
@@ -184,7 +187,7 @@
     }
 
     $sidebar.replaceChildren(
-      h('div', { class: 'brand' }, 'Workspace'),
+      h('div', { class: 'brand' }, h('img', { src: 'assets/mark.png', alt: '' }), h('span', {}, h('span', { class: 'brand-name' }, 'SILVERBACK'), h('span', { class: 'brand-sub' }, 'Workspace'))),
       h('button', { class: 'side-btn', onclick: openSearch }, svg(ICONS.search), 'Search', h('kbd', {}, IS_MAC ? '⌘K' : 'Ctrl K')),
       h('button', { class: 'side-btn', 'aria-current': String(ui.view === 'today'), onclick: () => nav({ view: 'today' }) },
         svg(ICONS.today), 'Today', due ? h('span', { class: 'count', title: `${due} open task${due === 1 ? '' : 's'} due` }, due) : null),
@@ -655,7 +658,7 @@
   }
 
   function renderToday() {
-    $main.style.setProperty('--space', '#1C2A26');
+    $main.style.setProperty('--space', '#F4B818');
     const t = todayStr();
     const overdue = state.tasks.filter((x) => !x.done && x.due && x.due < t).sort(byDue);
     const dueToday = state.tasks.filter((x) => x.due === t).sort((a, b) => a.done - b.done || a.created - b.created);
