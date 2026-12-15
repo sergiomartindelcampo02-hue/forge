@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Libro · CRM</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar" aria-label="Main navigation">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">L</span>
+      <div><div class="brand-name">Libro</div><div class="brand-sub">Customer ledger</div></div>
+    </div>
+    <nav class="nav" id="nav">
+      <a href="#overview" data-view="overview"><span class="ico" data-icon="home"></span>Overview</a>
+      <a href="#pipeline" data-view="pipeline"><span class="ico" data-icon="columns"></span>Pipeline</a>
+      <div class="nav-label">People</div>
+      <a href="#people/lead" data-view="people/lead"><span class="ico" data-icon="spark"></span>Leads<span class="nav-count" id="nc-lead"></span></a>
+      <a href="#people/client" data-view="people/client"><span class="ico" data-icon="star"></span>Clients<span class="nav-count" id="nc-client"></span></a>
+      <a href="#people/all" data-view="people/all"><span class="ico" data-icon="users"></span>All contacts<span class="nav-count" id="nc-all"></span></a>
+      <a href="#companies" data-view="companies"><span class="ico" data-icon="building"></span>Companies<span class="nav-count" id="nc-co"></span></a>
+      <div class="nav-label">Work</div>
+      <a href="#tasks" data-view="tasks"><span class="ico" data-icon="check"></span>Tasks<span class="nav-count hot" id="nc-tasks"></span></a>
+    </nav>
+    <div class="sidebar-foot">
+      <button class="side-btn" data-action="export"><span class="ico" data-icon="download"></span>Export backup</button>
+      <button class="side-btn" data-action="import"><span class="ico" data-icon="upload"></span>Import backup</button>
+      <button class="side-btn" data-action="reset-demo"><span class="ico" data-icon="refresh"></span>Reset demo data</button>
+      <button class="side-btn danger" data-action="erase"><span class="ico" data-icon="trash"></span>Erase everything</button>
+      <input type="file" id="import-file" accept="application/json" hidden>
+      <div class="side-note">Stored on this device · MXN</div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div>
+        <div class="eyebrow" id="page-eyebrow"></div>
+        <h1 id="page-title">Overview</h1>
+      </div>
+      <div class="top-actions">
+        <div class="search" role="search">
+          <span class="ico" data-icon="search"></span>
+          <input id="global-search" type="search" placeholder="Search people, companies, deals…" autocomplete="off" aria-label="Global search">
+          <kbd>/</kbd>
+          <div class="search-results" id="search-results" role="listbox" hidden></div>
+        </div>
+        <div class="new-menu">
+          <button class="btn primary" data-action="toggle-new" aria-haspopup="true" aria-expanded="false" id="new-btn"><span class="ico" data-icon="plus"></span>New</button>
+          <div class="menu" id="new-menu" hidden>
+            <button data-action="new-contact" data-type="lead"><span class="ico" data-icon="spark"></span>Lead</button>
+            <button data-action="new-contact" data-type="client"><span class="ico" data-icon="star"></span>Client</button>
+            <button data-action="new-contact" data-type="contact"><span class="ico" data-icon="user"></span>Contact</button>
+            <button data-action="new-company"><span class="ico" data-icon="building"></span>Company</button>
+            <button data-action="new-deal"><span class="ico" data-icon="coin"></span>Deal</button>
+            <button data-action="new-task"><span class="ico" data-icon="check"></span>Task</button>
+          </div>
+        </div>
+      </div>
+    </header>
+    <section id="view" class="view" tabindex="-1"></section>
+  </main>
+</div>
+
+<div class="scrim" id="scrim" hidden></div>
+<aside class="drawer" id="drawer" role="dialog" aria-modal="false" aria-labelledby="drawer-title" hidden></aside>
+
+<dialog id="modal" aria-labelledby="modal-title">
+  <form method="dialog" id="modal-form" novalidate></form>
+</dialog>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,47 @@
+# Libro — local CRM
+
+A single-user CRM that runs entirely in your browser. No server, no account, no build step.
+All data is saved on your computer (browser `localStorage`). Amounts are in **MXN**.
+
+## Run it
+
+Double-click `index.html`. That's it.
+
+Or serve the folder (recommended if your browser restricts local files):
+
+```bash
+cd crm
+python3 -m http.server 8765
+# open http://localhost:8765
+```
+
+The first launch loads demo data so you can try things out. When you're ready for real data use
+**Erase everything** (bottom of the sidebar). Use **Export backup** regularly. It downloads a JSON
+file you can bring back with **Import backup**, on this or another computer.
+
+> Data lives in the browser you use. Clearing that browser's site data deletes it, so keep backups.
+
+## What's inside
+
+| Area | What it does |
+| --- | --- |
+| **Overview** | Top cards (total leads, open deals, pipeline value, won deals), who to follow up with today, deals closing in 2 weeks, pipeline by stage, recent activity |
+| **Pipeline** | Board with New lead → Qualified → Proposal → Negotiation → Won. Drag cards between stages (or use the → button on a card). Each column shows deal count and total value. Filter by text, company, close date |
+| **Leads / Clients / All contacts** | People with type, company, source, last activity, next task and open pipeline. Filter by company and source, sort, search |
+| **Companies** | Accounts with their people, open pipeline and won revenue |
+| **Contact panel** | Click anyone to log calls, emails, meetings and notes, add follow-ups and deals, or convert a lead to a client |
+| **Tasks** | Tasks with due dates; Open / Today / Overdue / Upcoming / Done; "Who to follow up with today" list |
+| **Search** | Press `/` anywhere to search people, companies and deals |
+
+Small automations: moving a deal to **Won** turns its lead into a client. Every stage change and
+completed task is written to the contact's activity log.
+
+## Tests
+
+End-to-end browser tests (Playwright) cover all of the above:
+
+```bash
+python3 -m http.server 8765 &        # from crm/
+npm i -D playwright && npx playwright install chromium   # once
+CRM_URL=http://localhost:8765/ node tests/e2e.js
+```
