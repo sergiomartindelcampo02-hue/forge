@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Folio — a local invoice generator.
+"""Silverback invoices — a local invoice generator.
 
 Run:  python3 server.py            (then open http://localhost:8765)
       python3 server.py --port 9000 --data ./my-data
@@ -16,6 +16,7 @@ import io
 import json
 import os
 import re
+import shutil
 import tempfile
 import threading
 import uuid
@@ -34,14 +35,15 @@ DEFAULT_DB = {
         "name": "", "taxId": "", "address": "", "email": "", "phone": "", "website": "",
         "paymentDetails": "", "defaultNotes": "Thank you for your business.",
         "currency": "MXN", "taxLabel": "IVA", "defaultTaxRate": 16, "paymentTermsDays": 30,
-        "accentColor": "#b4441c", "logoVersion": 0,
+        "accentColor": "#fcc005", "logoVersion": 0, "logoRemoved": False,
     },
     "clients": [],
     "invoices": [],
     "counters": {},
 }
 
-BUSINESS_FIELDS = set(DEFAULT_DB["business"]) - {"logoVersion"}
+BUSINESS_FIELDS = set(DEFAULT_DB["business"]) - {"logoVersion", "logoRemoved"}
+BRAND_LOGO = os.path.join(STATIC, "brand", "logo-horizontal.png")
 CLIENT_FIELDS = {"name", "contact", "email", "taxId", "address"}
 INVOICE_FIELDS = {"clientId", "client", "issueDate", "dueDate", "items", "taxRate",
                   "discountType", "discountValue", "notes", "status", "paidDate"}
@@ -65,6 +67,14 @@ class Store:
             self.db.setdefault(key, json.loads(json.dumps(val)))
         for key, val in DEFAULT_DB["business"].items():
             self.db["business"].setdefault(key, val)
+        biz = self.db["business"]
+        if biz.get("accentColor") == "#b4441c":  # old default colour -> Silverback gold
+            biz["accentColor"] = DEFAULT_DB["business"]["accentColor"]
+        # Start with the Silverback logo, unless the user removed it on purpose.
+        if not os.path.exists(self.logo_path) and not biz.get("logoRemoved") and os.path.exists(BRAND_LOGO):
+            shutil.copyfile(BRAND_LOGO, self.logo_path)
+            biz["logoVersion"] = int(biz.get("logoVersion") or 0) + 1
+            self.save()
 
     def save(self):
         fd, tmp = tempfile.mkstemp(dir=self.dir, suffix=".tmp")
@@ -193,12 +203,14 @@ class Handler(SimpleHTTPRequestHandler):
                 if method == "PUT":
                     self.save_logo(self.read_json().get("dataUrl", ""))
                     db["business"]["logoVersion"] = int(db["business"].get("logoVersion", 0)) + 1
+                    db["business"]["logoRemoved"] = False
                     s.save()
                     return self.send_json(db["business"])
                 if method == "DELETE":
                     if os.path.exists(s.logo_path):
                         os.remove(s.logo_path)
                     db["business"]["logoVersion"] = 0
+                    db["business"]["logoRemoved"] = True
                     s.save()
                     return self.send_json(db["business"])
 
@@ -311,7 +323,7 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Folio local invoice generator")
+    ap = argparse.ArgumentParser(description="Silverback local invoice generator")
     ap.add_argument("--port", type=int, default=int(os.environ.get("FOLIO_PORT", 8765)))
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--data", default=os.environ.get("FOLIO_DATA", os.path.join(HERE, "data")))
@@ -329,8 +341,8 @@ def main():
     if httpd is None:
         raise SystemExit(f"No free port between {args.port} and {args.port + 19}")
     url = f"http://localhost:{port}"
-    print(f"Folio running at {url}  (data: {Handler.store.dir})")
-    print("Keep this window open while you use Folio. Press Ctrl+C to stop.")
+    print(f"Silverback invoices running at {url}  (data: {Handler.store.dir})")
+    print("Keep this window open while you use the app. Press Ctrl+C to stop.")
     if args.open:
         import webbrowser
         threading.Timer(0.6, webbrowser.open, (url,)).start()

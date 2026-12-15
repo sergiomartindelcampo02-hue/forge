@@ -1,4 +1,4 @@
-# Folio — local invoice generator
+# Silverback invoices — local invoice generator
 
 A small web app that runs on your own computer. Your data never leaves it.
 
@@ -14,11 +14,11 @@ A small web app that runs on your own computer. Your data never leaves it.
 
 You need **Python 3.9 or newer** ([python.org/downloads](https://www.python.org/downloads/); on Windows, tick *"Add python.exe to PATH"* during install).
 
-- **Mac:** double-click **`Start Folio.command`**. If macOS blocks it the first time, right-click it, choose **Open**, then **Open** again.
-- **Windows:** double-click **`Start Folio.bat`**.
+- **Mac:** double-click **`Start Silverback.command`**. If macOS blocks it the first time, right-click it, choose **Open**, then **Open** again.
+- **Windows:** double-click **`Start Silverback.bat`**.
 - **Linux / terminal:** `./start.sh`
 
-The first launch takes about a minute while it installs ReportLab and Pillow into a private `.venv` folder. After that, Folio opens in your browser straight away (http://localhost:8765, or the next free port). Keep the launcher window open while you use the app, and close it to stop.
+The first launch takes about a minute while it installs ReportLab and Pillow into a private `.venv` folder. After that, the app opens in your browser straight away (http://localhost:8765, or the next free port). Keep the launcher window open while you use the app, and close it to stop.
 
 Prefer to do it by hand?
 
@@ -56,4 +56,8 @@ node tests/e2e.cjs path/to/logo.png           # full browser flow (needs Playwri
 
 The end-to-end test starts its own server on a temporary data folder. It writes screenshots and the downloaded PDFs to `tests/test-output/`.
 
-Fonts: Fraunces, IBM Plex Sans and IBM Plex Mono (SIL Open Font License), bundled in `static/fonts/` so the app and PDFs work offline.
+## Branding
+
+The app and the PDFs use the Silverback identity: black, gorilla gold (`#FCC005`), **Archivo Black** for headlines, Archivo for text and IBM Plex Mono for figures. The brand files are in `static/brand/`: `mark.png`, `wordmark.png`, `logo-horizontal.png` and `favicon.png`. On first run the Silverback logo is pre-loaded as the invoice logo. You can replace it, or change the invoice colour, under **Business**.
+
+Fonts are bundled in `static/fonts/` (SIL Open Font License), so the app and PDFs work offline.

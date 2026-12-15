@@ -1,4 +1,4 @@
-/* Folio — local invoice generator (vanilla JS, no build step). */
+/* Silverback invoices — local invoice generator (vanilla JS, no build step). */
 "use strict";
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -77,9 +77,20 @@ function confirmDialog(title, body, okLabel = "Delete") {
   return new Promise((res) => dlg.addEventListener("close", () => res(dlg.returnValue === "ok"), { once: true }));
 }
 
-function applyBrand() {
-  document.documentElement.style.setProperty("--accent", S.business.accentColor || "#b4441c");
+/* The business colour drives the invoice preview (as in the PDF); text on it
+   switches between black and white so it stays readable for any colour. */
+const isLight = (hex) => {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || ""); if (!m) return true;
+  const n = parseInt(m[1], 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.6;
+};
+function setBrandVars(color) {
+  const c = color || "#fcc005", root = document.documentElement.style;
+  root.setProperty("--accent", c);
+  root.setProperty("--brand-text", isLight(c) ? "#0b0b0b" : "#ffffff");
+  root.setProperty("--brand-on-dark", isLight(c) ? c : "#ffffff");
 }
+function applyBrand() { setBrandVars(S.business.accentColor); }
 
 function owedSummary() {
   let owed = 0, overdue = 0, nOpen = 0, nOver = 0, paidYear = 0, nPaid = 0;
@@ -546,7 +557,7 @@ function renderClients(selId) {
 }
 
 /* ============================================================ BUSINESS */
-const ACCENTS = ["#b4441c", "#1f4d3a", "#23395d", "#6b2d5c", "#8a6a14", "#1c1b19"];
+const ACCENTS = ["#fcc005", "#0b0b0b", "#e5ac00", "#b4231a", "#1f4d3a", "#23395d"];
 
 function renderBusiness() {
   const b = S.business;
@@ -586,16 +597,16 @@ function renderBusiness() {
           ${b.logoVersion ? `<button class="btn btn-ghost btn-sm" id="logo-rm" style="align-self:flex-start">${ICON.trash}Remove logo</button>` : ""}
         </section>
         <section class="card stack">
-          <h2>Brand colour</h2>
+          <h2>Invoice colour</h2>
           <div class="swatches">${ACCENTS.map((c) => `<button class="swatch ${c === b.accentColor ? "on" : ""}" style="background:${c}" data-c="${c}" title="${c}"></button>`).join("")}
-            <input type="color" id="b-color" value="${esc(b.accentColor || "#b4441c")}" title="Custom colour"></div>
-          <small style="color:var(--muted)">Used for the band, table rule and total on your PDFs.</small>
+            <input type="color" id="b-color" value="${esc(b.accentColor || "#fcc005")}" title="Custom colour"></div>
+          <small style="color:var(--muted)">Silverback gold by default. Used for the header stripe, table rule, invoice number and total on your PDFs.</small>
         </section>
       </aside>
     </div>`;
 
   let accent = b.accentColor;
-  const pick = (c) => { accent = c; $("#b-color").value = c; $$(".swatch").forEach((s) => s.classList.toggle("on", s.dataset.c === c)); document.documentElement.style.setProperty("--accent", c); };
+  const pick = (c) => { accent = c; $("#b-color").value = c; $$(".swatch").forEach((s) => s.classList.toggle("on", s.dataset.c === c)); setBrandVars(c); };
   $$(".swatch").forEach((s) => s.onclick = () => pick(s.dataset.c));
   $("#b-color").oninput = (e) => pick(e.target.value);
 
@@ -634,7 +645,7 @@ function renderBusiness() {
   try {
     Object.assign(S, await api("GET", "/state"));
   } catch (e) {
-    view.innerHTML = `<div class="empty"><h3>Can't reach the Folio server</h3><p>${esc(e.message)}</p></div>`;
+    view.innerHTML = `<div class="empty"><h3>Can't reach the invoice server</h3><p>${esc(e.message)}</p></div>`;
     return;
   }
   applyBrand(); refreshRail();

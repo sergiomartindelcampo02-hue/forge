@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Folio launcher for macOS / Linux: sets up once, then opens the app.
+# Silverback invoices launcher for macOS / Linux: sets up once, then opens the app.
 set -e
 cd "$(dirname "$0")"
 PY=$(command -v python3 || command -v python || true)
@@ -8,7 +8,7 @@ if [ -z "$PY" ]; then
   read -r -p "Press Enter to close." _; exit 1
 fi
 if [ ! -x .venv/bin/python ]; then
-  echo "First run: setting up Folio (takes about a minute)…"
+  echo "First run: setting up Silverback invoices (takes about a minute)…"
   "$PY" -m venv .venv
   .venv/bin/python -m pip install --quiet --upgrade pip
   .venv/bin/python -m pip install --quiet -r requirements.txt

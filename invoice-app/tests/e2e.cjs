@@ -65,6 +65,10 @@ async function waitForServer() {
     check("first run lands on Business setup", page.url().endsWith("#/business"));
     check("currency defaults to MXN", (await page.inputValue("[data-testid=b-cur]")) === "MXN");
     check("default tax rate is 16", (await page.inputValue("[data-testid=b-rate]")) === "16");
+    check("Silverback logo is pre-loaded", (await page.locator("[data-testid=logo-img]").count()) === 1);
+    check("Silverback gold is the default invoice colour", (await page.locator(".swatch.on").getAttribute("data-c")) === "#fcc005");
+    check("sidebar shows the Silverback mark", await page.locator(".rail .wordmark img.mark").isVisible());
+    check("tab title is branded", (await page.title()).startsWith("Silverback"));
     await page.fill("[data-testid=b-name]", "Estudio Sol Diseño");
     await page.fill("[data-testid=b-tax]", "ESD210315AB1");
     await page.fill("[data-testid=b-addr]", "Av. Álvaro Obregón 120\nRoma Norte, CDMX 06700");
@@ -72,13 +76,13 @@ async function waitForServer() {
     await page.fill("#b-phone", "+52 55 1234 5678");
     await page.fill("#b-web", "estudiosol.mx");
     await page.fill("[data-testid=b-pay]", "BBVA México\nCLABE 012 180 00123456789 0\nEstudio Sol Diseño S.A. de C.V.");
-    await page.click(".swatch[data-c='#1f4d3a']");
     await page.click("[data-testid=b-save]");
     await page.waitForSelector(".toast:has-text('Business details saved')");
     if (LOGO) {
       await page.setInputFiles("[data-testid=logo-input]", LOGO);
-      await page.waitForSelector("[data-testid=logo-img]");
-      check("logo uploads and shows", true);
+      const before = await page.getAttribute("[data-testid=logo-img]", "src");
+      await page.waitForFunction((b) => document.querySelector("[data-testid=logo-img]")?.getAttribute("src") !== b, before);
+      check("custom logo upload replaces the default", true);
     }
     await page.screenshot({ path: path.join(OUT, "1-business.png"), fullPage: true });
 
